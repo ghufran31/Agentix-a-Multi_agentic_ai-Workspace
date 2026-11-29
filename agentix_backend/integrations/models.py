@@ -22,3 +22,6 @@ class Connection(models.Model):
 
     def __str__(self):
         return f'{self.provider} ({self.status})'
+
+
+from .google_models import GmailDelivery, GoogleGrant, GoogleOAuthAttempt  # noqa: E402,F401

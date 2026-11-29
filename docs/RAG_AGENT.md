@@ -16,9 +16,11 @@ migration if the app role lacks permission to create it. The production
 Compose database enables it during initialization. Run
 `python manage.py migrate` from the backend directory.
 
-Set `GOOGLE_API_KEY` and `GROQ_API_KEY` in the environment. The factory uses
-the configured Groq model. Gemini uses the Google GenAI SDK and sends
-extracted text. Groq receives the selected text chunks and the question.
+Reuse the existing `GOOGLE_API_KEY` for embeddings. Django applies the
+defaults below when overrides are absent or blank. Set an override only
+when you need to change a default. The existing `GROQ_API_KEY` and Groq
+model configuration are used for answer generation. Gemini receives
+extracted text. Groq receives the selected chunks and the question.
 Use synthetic documents for provider testing and follow your data policy
 before sending company material to either provider.
 

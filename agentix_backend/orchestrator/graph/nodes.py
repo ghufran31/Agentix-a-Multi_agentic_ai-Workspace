@@ -226,6 +226,9 @@ def observe_execution(state, errors, *, mode='mock'):
             else:
                 lines.append('Recommendations: no eligible employees found.')
     for result in results:
+        if result.capability.startswith('gmail.'):
+            lines.append(f'- {result.task_id} ({result.status}): see the task result.')
+            continue
         import json
         detail = (json.dumps(result.output, ensure_ascii=True, sort_keys=True)
                   if result.error is None else f'{result.error.code}: {result.error.message}')

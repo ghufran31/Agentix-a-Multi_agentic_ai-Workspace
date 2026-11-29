@@ -49,7 +49,8 @@ class SupervisorConversations:
         if scope.role not in WRITER_ROLES:
             caps.discard('database.create_project')
             permissions.discard('projects.write')
-            permissions -= {'approvals.decide'}
+            if 'gmail.send' not in caps:
+                permissions.discard('approvals.decide')
         return ExecutionContext.from_django(
             scope,
             allowed_capabilities=frozenset(caps),

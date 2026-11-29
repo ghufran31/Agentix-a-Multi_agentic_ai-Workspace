@@ -174,6 +174,10 @@ def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_a
                     source_task_id=reference.task_id,
                     source_field=reference.field,
                 )
+            source = tasks[reference.task_id]
+            if source.capability in {'gmail.get_message', 'gmail.get_thread', 'gmail.summarize'}:
+                raise _reject('gmail_content_reference_denied', 'mailbox_content_stays_in_the_task_result',
+                        task_ids=[task.task_id], source_task_id=reference.task_id)
             source_fields = capabilities[reference.task_id].output_schema.model_fields
             if reference.field not in source_fields:
                 raise _reject(

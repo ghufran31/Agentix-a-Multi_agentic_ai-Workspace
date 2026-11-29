@@ -43,6 +43,10 @@ def operation_key(thread_id, execution_id, task_id, capability, inputs):
 def new_request(state, context, task, inputs, ttl):
     payload = inputs.model_dump(mode='json')
     review = {}
+    if task.capability == 'gmail.send':
+        from orchestrator.core.gmail_agent import approval_review
+
+        review = approval_review(payload)
     if task.capability == 'database.create_project':
         specification = payload.get('specification', {})
         if isinstance(specification, dict):

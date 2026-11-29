@@ -28,6 +28,8 @@ from orchestrator.tools.matching.context_tools import context_tools
 from .agent_registry import PlanningInput, ProjectCreateInput, ProjectCreateOutput
 from companies.models import CompanyUser
 from projects.models import Project, ProjectRequirement
+from integrations.google_oauth import GoogleError
+from . import gmail_agent as gmail
 from .llm_factory import LLMProviderError
 from .permissions import database_context
 from .plan_schemas import ExecutionError
@@ -365,7 +367,28 @@ def _rag(inputs, context):
     return result, {'rag_status': result.status}
 
 
+def _gmail_adapter(operation):
+    def run(inputs, context):
+        return operation(inputs, context.user.pk, context.company.pk), {}
+    return run
+
+
+def _gmail_send(inputs, context):
+    from orchestrator.graph.approvals import operation_key
+
+    key = operation_key(context.thread_id, context.execution_id, context.task_id,
+                        'gmail.send', inputs.model_dump(mode='json'))
+    return gmail.send(inputs, context, key), {}
+
+
 ADAPTERS = {
+    'gmail.search': _gmail_adapter(gmail.search),
+    'gmail.get_message': _gmail_adapter(gmail.get_message),
+    'gmail.get_thread': _gmail_adapter(gmail.get_thread),
+    'gmail.summarize': _gmail_adapter(gmail.summarize),
+    'gmail.compose': _gmail_adapter(gmail.compose),
+    'gmail.resolve_employees': _gmail_adapter(gmail.resolve_employees),
+    'gmail.send': _gmail_send,
     'rag.answer': _rag,
     'database.get_project': _get_project,
     'database.create_project': _create_project,
@@ -409,8 +432,11 @@ def dispatch_real(registry, capability, inputs, context, *, approval=None):
     close_old_connections()
     try:
         scope = _read_context(context)
-        adapter_context = context if capability == 'database.create_project' else scope
+        adapter_context = context if capability in {'database.create_project', 'gmail.send'} else scope
         return registered.real_adapter(inputs, adapter_context)
+    except GoogleError as exc:
+        raise DispatchFailure(exc.code, 'The Google operation could not be completed.',
+                              {'provider_status': exc.status}) from None
     except PermissionDenied:
         raise DispatchFailure('unauthorized', 'Active company membership is required.') from None
     except (TimeoutError, TimeoutException, APITimeoutError):

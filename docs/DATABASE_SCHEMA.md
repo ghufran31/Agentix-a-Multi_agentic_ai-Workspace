@@ -257,3 +257,9 @@ AI scoring.
 ### Document retrieval index
 
 The RAG migration adds the derived document_chunks table. Its rows reference existing document metadata, identify their ordinal position and optional PDF page, and store extracted text, a content digest, embedding space, chunk settings, and a 768-dimensional pgvector value. The document and position pair is unique. Django deletion cascades through the document relation.
+
+### Google integration state
+
+The Gmail migration adds separate operational tables for encrypted
+user/company grants, one-time OAuth attempts, and durable send receipts.
+The approved connections metadata table is unchanged.

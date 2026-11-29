@@ -1022,3 +1022,17 @@ All seven focused RAG tests passed, including pgvector ranking, tenant
 isolation, deduplication and deletion. Live Gemini and Groq checks and
 the manual Supervisor browser test passed with synthetic data. Docker
 configuration checks and ARM64 parser wheel resolution passed.
+
+### Gmail and Google OAuth
+
+Added encrypted user/company Google grants, expiring OAuth attempts and
+durable Gmail delivery receipts in separate integration tables. Gmail read,
+local summary, draft and approved send tasks reuse the Supervisor. The
+existing connection metadata schema remains intact. See
+[Gmail Agent](GMAIL_AGENT.md) and [OAuth setup](GOOGLE_OAUTH_SETUP.md).
+
+Verification covered 52 integration, real-dispatch and graph-foundation
+tests in the initial PostgreSQL run. The seven focused Gmail tests passed
+after the final changes. The browser approval review and rejection passed
+with a mocked planner and disabled delivery. Live Google verification
+requires an authorized test account and configured OAuth credentials.

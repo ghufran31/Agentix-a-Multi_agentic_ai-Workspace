@@ -75,6 +75,8 @@ def _output(result):
         return {'candidates': ranking['candidates'], 'ranked_count': ranking['metadata']['ranked_count']}
     if result.capability == 'project.plan':
         return {'specification': data['structured_output']['specification']}
+    if result.capability.startswith('gmail.'):
+        return data
     if result.capability == 'rag.answer':
         return {key: data[key] for key in ('status', 'answer', 'citations')}
     if result.capability == 'research.search':
@@ -132,6 +134,9 @@ def _approval(record):
     if record['capability'] == 'demo.approval':
         safe['summary'] = 'Simulated preview review'
         safe['inputs'] = {'topic': record['inputs']['topic']}
+    if record['capability'] == 'gmail.send':
+        safe['summary'] = 'Review email delivery'
+        safe['review'] = record['review']
     if record['capability'] == 'database.create_project':
         review = record.get('review', {})
         safe['summary'] = 'Review project creation'

@@ -138,6 +138,7 @@ class AgentRegistry:
 
 def specialist_registry(mock_executors: Mapping[str, MockExecutor] | None = None):
     """Declare a scoped subset of capabilities. No live adapters are installed."""
+    from . import gmail_agent as gmail
     from .rag_agent import RagRequest, RagResult
 
     registry = AgentRegistry()
@@ -155,6 +156,17 @@ def specialist_registry(mock_executors: Mapping[str, MockExecutor] | None = None
         Agent('matching', 'Employee Matching', 'Saved-project employee ranking', (
             Capability('matching.rank', MatchingRequest, MatchingAgentResult,
                        frozenset({'projects.read', 'workforce.read'})),
+        )),
+        Agent('gmail', 'Gmail', 'Search and read the user mailbox, draft email, and send after approval', (
+            Capability('gmail.search', gmail.SearchRequest, gmail.SearchResult, frozenset({'gmail.read'})),
+            Capability('gmail.get_message', gmail.MessageRequest, gmail.Mail, frozenset({'gmail.read'})),
+            Capability('gmail.get_thread', gmail.ThreadRequest, gmail.ThreadResult, frozenset({'gmail.read'})),
+            Capability('gmail.summarize', gmail.MessageRequest, gmail.Summary, frozenset({'gmail.read'})),
+            Capability('gmail.compose', gmail.ComposeRequest, gmail.Draft, frozenset({'gmail.read'})),
+            Capability('gmail.resolve_employees', gmail.EmployeeRequest, gmail.EmployeeAddresses,
+                       frozenset({'workforce.read'})),
+            Capability('gmail.send', gmail.SendRequest, gmail.SendResult, frozenset({'gmail.send'}),
+                       approval_required=True),
         )),
         Agent('rag', 'Document RAG', 'Answer questions from indexed company documents', (
             Capability('rag.answer', RagRequest, RagResult, frozenset({'documents.read'})),

@@ -59,3 +59,6 @@ documents` from `agentix_backend`. Tests cover CRUD, defaults and nullable
 fields, authentication, writer permissions, company scoping, unauthorized
 company IDs, inaccessible records, response field safety, and route
 resolution.
+
+See [Google OAuth setup](../GOOGLE_OAUTH_SETUP.md) for the separate user-scoped
+Google grant API used by the Gmail Agent.

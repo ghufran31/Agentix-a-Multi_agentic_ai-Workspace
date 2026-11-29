@@ -8,6 +8,8 @@ from langchain_core.messages import AIMessage
 from orchestrator.core.agent_registry import Agent, AgentRegistry, Capability, specialist_registry
 from orchestrator.core.plan_schemas import Contract
 
+from integrations.google_oauth import configured as google_configured
+
 from .checkpoints import open_postgres_checkpoints
 from .console_isolation import require_test_checkpoint, require_test_orm
 from .console_journal import ConsoleJournal
@@ -84,6 +86,10 @@ def console_services(*, journal_only=False):
             'rag.answer',
         }
         permissions = {'projects.read', 'workforce.read', 'documents.read'}
+        if google_configured():
+            caps.update({'gmail.search', 'gmail.get_message', 'gmail.get_thread',
+                         'gmail.summarize', 'gmail.compose', 'gmail.resolve_employees', 'gmail.send'})
+            permissions.update({'gmail.read', 'gmail.send', 'approvals.decide'})
         if test_writes:
             caps.add('database.create_project')
             permissions.update({'projects.write', 'approvals.decide'})
