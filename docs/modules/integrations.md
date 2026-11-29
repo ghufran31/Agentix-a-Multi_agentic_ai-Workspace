@@ -62,3 +62,22 @@ resolution.
 
 See [Google OAuth setup](../GOOGLE_OAUTH_SETUP.md) for the separate user-scoped
 Google grant API used by the Gmail Agent.
+
+## Provider Catalog and Google Health
+
+JWT-authenticated provider and Google routes:
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/integrations/providers/?company_id=<id>` | Marketplace catalog and Gmail status |
+| `POST` | `/api/v1/integrations/google/authorize/` | Start Gmail OAuth authorization |
+| `POST` | `/api/v1/integrations/google/reconnect/` | Start Gmail OAuth reconnection |
+| `GET` | `/api/v1/integrations/google/callback/` | Complete OAuth callback |
+| `GET` | `/api/v1/integrations/google/connection/?company_id=<id>` | Grant-derived connection status |
+| `GET` | `/api/v1/integrations/google/health/?company_id=<id>` | Safe configuration and grant-health diagnostics |
+| `DELETE` | `/api/v1/integrations/google/connection/?company_id=<id>` | Disconnect and revoke locally |
+
+The provider catalog includes Gmail and Coming Soon entries for Google
+Calendar, Google Drive, Google Docs, Google Sheets, Trello, GitHub, Notion,
+and Discord. Google grants remain authoritative over legacy connection
+metadata. APIs do not expose access tokens or refresh tokens.

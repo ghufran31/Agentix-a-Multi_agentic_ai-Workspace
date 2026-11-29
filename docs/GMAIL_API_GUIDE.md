@@ -18,6 +18,14 @@ expires in ten minutes.
 | `GET connection/?company_id=1` | Company ID query parameter | `{"connected":true,"scopes":["…"],"email":"test@example.com"}` |
 | `DELETE connection/?company_id=1` | Company ID query parameter | `{"connected":false,"revoked":true}` |
 
+Additional routes:
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/integrations/providers/?company_id=1` | Provider marketplace and Gmail status |
+| `POST /api/v1/integrations/google/reconnect/` | Restart authorization or request incremental scope |
+| `GET /api/v1/integrations/google/health/?company_id=1` | Safe configuration and grant-health diagnostics |
+
 Set `access` to `send` to request incremental permission. Select the same
 Google account when you intend to add a scope to an existing grant. Status
 reports the saved grant. The next provider request can determine that a grant

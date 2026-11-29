@@ -11,8 +11,8 @@
 5. Create a Web application OAuth client. Register these exact callback paths,
    using the actual backend host and port you run:
    - Localhost `http://localhost:8000/api/v1/integrations/google/callback/`
-   - Production `https://api.example.com/api/v1/integrations/google/callback/`
-     with `api.example.com` replaced by your backend domain.
+   - Production `https://<api-domain>/api/v1/integrations/google/callback/`
+     with `<api-domain>` replaced by the exact HTTPS backend domain.
    Keep the host consistent throughout authorization. If you use 127.0.0.1
    instead, register and configure that exact URI.
 6. Generate a Fernet key in a trusted terminal with the backend environment:

@@ -11,6 +11,7 @@ from rest_framework.test import APIClient
 from companies.models import Company, CompanyUser
 from integrations import google_oauth as oauth
 from integrations.google_models import GoogleGrant
+from integrations.models import Connection
 from orchestrator.core.agent_registry import specialist_registry
 from orchestrator.core.gmail_agent import SendRequest, approval_review, send
 from orchestrator.core.specialist_dispatch import DispatchFailure, dispatch_real
@@ -56,6 +57,152 @@ class GoogleOAuthTests(TestCase):
         self.assertEqual(self.client.get(self.base + 'connection/', self.query).data['email'], 'demo@example.com')
         self.client.force_authenticate(self.other)
         self.assertFalse(self.client.get(self.base + 'connection/', self.query).data['connected'])
+
+    @override_settings(AGENTIX_FRONTEND_INTEGRATIONS_URL='http://127.0.0.1:5173/integrations')
+    @patch.object(oauth, '_account', return_value='demo@example.com')
+    @patch.object(oauth, '_exchange')
+    def test_browser_callback_redirects_to_frontend(self, exchange, account):
+        exchange.return_value = {
+            'access_token': 'synthetic-access',
+            'refresh_token': 'synthetic-refresh',
+            'expires_in': 3600,
+            'scope': oauth.GMAIL_READ,
+        }
+        result = self.client.post(self.base + 'authorize/', self.query, format='json')
+        state = parse_qs(urlparse(result.data['authorization_url']).query)['state'][0]
+        self.client.cookies['agentix_google_oauth_state'] = state
+        response = self.client.get(
+            self.base + 'callback/',
+            {'state': state, 'code': 'test'},
+            HTTP_ACCEPT='text/html',
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response['Location'].startswith(
+            'http://127.0.0.1:5173/integrations?oauth=success',
+        ))
+
+    def test_provider_catalog_is_reusable_and_masks_implementation(self):
+        response = self.client.get('/api/v1/integrations/providers/', self.query)
+        self.assertEqual(response.status_code, 200)
+        providers = {row['id']: row for row in response.data['providers']}
+        self.assertEqual(set(providers), {
+            'gmail', 'google_calendar', 'google_drive', 'google_docs',
+            'google_sheets', 'trello', 'github', 'notion', 'discord',
+        })
+        self.assertTrue(providers['gmail']['implemented'])
+        self.assertEqual(providers['gmail']['implementation_status'], 'implemented')
+        for provider_id in set(providers) - {'gmail'}:
+            self.assertFalse(providers[provider_id]['implemented'])
+            self.assertEqual(providers[provider_id]['implementation_status'], 'coming_soon')
+        self.assertNotIn('access_token', str(response.data))
+        self.assertNotIn('refresh_token', str(response.data))
+        self.assertNotIn('client_secret', str(response.data))
+
+    def test_reconnect_uses_authorize_flow(self):
+        response = self.client.post(
+            self.base + 'reconnect/',
+            {'company_id': self.company.pk, 'access': 'send'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200)
+        params = parse_qs(urlparse(response.data['authorization_url']).query)
+        self.assertEqual(params['scope'], [f'openid email {oauth.GMAIL_SEND}'])
+        self.assertIn('agentix_google_oauth_state', response.cookies)
+
+    def test_health_and_catalog_reflect_disconnected_and_unconfigured_states(self):
+        with override_settings(
+            GOOGLE_OAUTH_CLIENT_ID='',
+            GOOGLE_OAUTH_CLIENT_SECRET='',
+            GOOGLE_OAUTH_REDIRECT_URI='',
+            GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY='',
+        ):
+            response = self.client.get(self.base + 'health/', self.query)
+            catalog = self.client.get('/api/v1/integrations/providers/', self.query)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data['connected'])
+        self.assertFalse(response.data['configuration_available'])
+        self.assertTrue(response.data['reconnect_required'])
+        self.assertEqual(response.data['authorization_status'], 'disconnected')
+        gmail = next(
+            row for row in catalog.data['providers'] if row['id'] == 'gmail'
+        )
+        self.assertFalse(gmail['configuration_available'])
+
+    def test_expired_access_token_and_granted_capabilities_are_reported(self):
+        GoogleGrant.objects.create(
+            user=self.user,
+            company=self.company,
+            encrypted_tokens=oauth._store({
+                'access_token': 'expired-access',
+                'refresh_token': 'refresh',
+                'scopes': [oauth.GMAIL_READ, oauth.GMAIL_SEND],
+                'expires_at': 0,
+                'email': 'demo@example.com',
+            }),
+        )
+        response = self.client.get(self.base + 'health/', self.query)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['connected'])
+        self.assertEqual(response.data['health_status'], 'expired_access_token')
+        self.assertEqual(
+            response.data['granted_capabilities'],
+            ['gmail.read', 'gmail.send'],
+        )
+
+    def test_legacy_connection_is_authoritative_and_synchronized(self):
+        Connection.objects.create(
+            company=self.company,
+            provider='Gmail',
+            connection_type='email',
+            account_name='old@example.com',
+            status='connected',
+        )
+        response = self.client.get(self.base + 'connection/', self.query)
+        self.assertFalse(response.data['connected'])
+        connection = Connection.objects.get(company=self.company, provider='Gmail')
+        self.assertEqual(connection.status, 'disconnected')
+        self.assertIsNone(connection.connected_at)
+
+        GoogleGrant.objects.create(
+            user=self.user,
+            company=self.company,
+            encrypted_tokens=oauth._store({
+                'access_token': 'access',
+                'refresh_token': 'refresh',
+                'scopes': [oauth.GMAIL_READ],
+                'expires_at': 4102444800,
+                'email': 'demo@example.com',
+            }),
+        )
+        status = self.client.get(self.base + 'connection/', self.query)
+        self.assertTrue(status.data['connected'])
+        connection.refresh_from_db()
+        self.assertEqual(connection.status, 'connected')
+        self.assertEqual(connection.account_name, 'demo@example.com')
+        self.assertIsNotNone(connection.connected_at)
+
+    @patch.object(oauth, '_exchange', side_effect=oauth.GoogleError('google_reconnect_required', 409))
+    def test_revoked_refresh_grant_is_deleted_and_requires_reconnection(self, exchange):
+        GoogleGrant.objects.create(
+            user=self.user,
+            company=self.company,
+            encrypted_tokens=oauth._store({
+                'access_token': 'expired-access',
+                'refresh_token': 'revoked-refresh',
+                'scopes': [oauth.GMAIL_READ],
+                'expires_at': 0,
+                'email': 'demo@example.com',
+            }),
+        )
+        with self.assertRaisesMessage(oauth.GoogleError, 'google_reconnect_required'):
+            oauth.access_token(self.user.pk, self.company.pk, oauth.GMAIL_READ)
+        self.assertFalse(GoogleGrant.objects.filter(
+            user=self.user,
+            company=self.company,
+        ).exists())
+        status = self.client.get(self.base + 'health/', self.query)
+        self.assertFalse(status.data['connected'])
+        self.assertTrue(status.data['reconnect_required'])
 
     @patch.object(oauth.httpx, 'post')
     @patch.object(oauth, '_exchange')

@@ -179,14 +179,148 @@ def complete(state, cookie, code):
             failure = exc
     if failure:
         raise failure
+    sync_legacy_connection(attempt.user_id, attempt.company_id)
 
 
 def grant_status(user_id, company_id):
     if not _member(user_id, company_id):
         raise GoogleError('google_scope_denied', 404)
     grant = GoogleGrant.objects.filter(user_id=user_id, company_id=company_id).first()
-    tokens = _tokens(grant) if grant else {}
-    return {'connected': bool(grant), 'scopes': tokens.get('scopes', []), 'email': tokens.get('email')}
+    if grant is None:
+        result = {
+            'connected': False,
+            'authorization_status': 'disconnected',
+            'health_status': 'disconnected',
+            'scopes': [],
+            'granted_capabilities': [],
+            'email': None,
+        }
+    else:
+        try:
+            tokens = _tokens(grant)
+        except GoogleError:
+            result = {
+                'connected': False,
+                'authorization_status': 'grant_unreadable',
+                'health_status': 'error',
+                'scopes': [],
+                'granted_capabilities': [],
+                'email': None,
+            }
+        else:
+            scopes = tokens.get('scopes', [])
+            now = timezone.now().timestamp()
+            expires_at = tokens.get('expires_at')
+            result = {
+                'connected': True,
+                'authorization_status': 'authorized',
+                'health_status': (
+                    'expired_access_token' if isinstance(expires_at, (int, float)) and expires_at <= now + 60
+                    else 'healthy'
+                ),
+                'scopes': scopes,
+                'granted_capabilities': granted_capabilities(scopes),
+                'email': tokens.get('email'),
+            }
+    sync_legacy_connection(user_id, company_id)
+    return result
+
+
+def granted_capabilities(scopes):
+    capabilities = []
+    if GMAIL_READ in scopes:
+        capabilities.append('gmail.read')
+    if GMAIL_SEND in scopes:
+        capabilities.append('gmail.send')
+    return capabilities
+
+
+def configuration_status():
+    try:
+        _cipher()
+    except GoogleError:
+        return False
+    return True
+
+
+def sync_legacy_connection(user_id, company_id):
+    from .models import Connection
+
+    status = grant_status_without_sync(user_id, company_id)
+    queryset = Connection.objects.filter(
+        company_id=company_id,
+        provider__iregex=r'^(gmail|google|google[\s_-]*gmail)$',
+    )
+    if status['connected']:
+        connection = queryset.first()
+        if connection is None:
+            connection = Connection.objects.create(
+                company_id=company_id,
+                provider='Gmail',
+                connection_type='email',
+                status='disconnected',
+            )
+        else:
+            connection.provider = 'Gmail'
+            connection.connection_type = 'email'
+        connection.status = 'connected'
+        connection.account_name = status['email']
+        if connection.connected_at is None:
+            connection.connected_at = timezone.now()
+        connection.save(update_fields=['status', 'account_name', 'connected_at'])
+        for other in queryset.exclude(pk=connection.pk):
+            other.provider = 'Gmail'
+            other.connection_type = 'email'
+            other.status = 'connected'
+            other.account_name = status['email']
+            if other.connected_at is None:
+                other.connected_at = timezone.now()
+            other.save(update_fields=['provider', 'connection_type', 'status', 'account_name', 'connected_at'])
+    else:
+        for connection in queryset:
+            connection.status = 'disconnected'
+            connection.connected_at = None
+            connection.save(update_fields=['status', 'connected_at'])
+
+
+def grant_status_without_sync(user_id, company_id):
+    if not _member(user_id, company_id):
+        raise GoogleError('google_scope_denied', 404)
+    grant = GoogleGrant.objects.filter(user_id=user_id, company_id=company_id).first()
+    if grant is None:
+        return {
+            'connected': False,
+            'authorization_status': 'disconnected',
+            'health_status': 'disconnected',
+            'scopes': [],
+            'granted_capabilities': [],
+            'email': None,
+        }
+    try:
+        tokens = _tokens(grant)
+    except GoogleError:
+        return {
+            'connected': False,
+            'authorization_status': 'grant_unreadable',
+            'health_status': 'error',
+            'scopes': [],
+            'granted_capabilities': [],
+            'email': None,
+        }
+    scopes = tokens.get('scopes', [])
+    expires_at = tokens.get('expires_at')
+    now = timezone.now().timestamp()
+    return {
+        'connected': True,
+        'authorization_status': 'authorized',
+        'health_status': (
+            'expired_access_token' if isinstance(expires_at, (int, float)) and expires_at <= now + 60
+            else 'healthy'
+        ),
+        'scopes': scopes,
+        'granted_capabilities': granted_capabilities(scopes),
+        'email': tokens.get('email'),
+    }
 
 
 def _credentials(user_id, company_id, scope):
@@ -211,6 +345,7 @@ def _credentials(user_id, company_id, scope):
                     raise
                 grant.delete()
                 revoked = True
+                sync_legacy_connection(user_id, company_id)
             else:
                 grant.encrypted_tokens = _store(tokens)
                 grant.save(update_fields=['encrypted_tokens'])
@@ -241,9 +376,11 @@ def disconnect(user_id, company_id):
             user_id=user_id, company_id=company_id,
         ).first()
         if grant is None:
+            sync_legacy_connection(user_id, company_id)
             return {'connected': False, 'revoked': False}
         token = _tokens(grant)['refresh_token']
         grant.delete()
+    sync_legacy_connection(user_id, company_id)
     try:
         response = httpx.post(REVOKE_URL, data={'token': token}, timeout=10)
     except httpx.HTTPError:

@@ -1036,3 +1036,85 @@ tests in the initial PostgreSQL run. The seven focused Gmail tests passed
 after the final changes. The browser approval review and rejection passed
 with a mocked planner and disabled delivery. Live Google verification
 requires an authorized test account and configured OAuth credentials.
+
+### Manual Workspace authentication and company management
+
+Updated the React authentication screens and session client for verified
+profile loading, shared JWT rotation and sign-out cleanup. Added company
+selection, first-company creation, member roles and confirmed-owner editing.
+The backend API contract is unchanged. Verified both modules through a real
+browser against disposable Django, four frontend session tests and 23
+Django account and company regression tests. See
+[Authentication](frontend_implementation/01_AUTHENTICATION.md) and
+[Company Management](frontend_implementation/02_COMPANY_MANAGEMENT.md).
+
+### Manual Workspace departments and document indexing
+
+Added company-scoped department management and document indexing screens.
+Documents can request persisted index status without changing the default
+metadata contract. Verified department CRUD, browser permissions, and
+synthetic PDF, DOCX and TXT indexing with disposable PostgreSQL/pgvector.
+All 37 focused Django tests and four frontend session tests passed.
+
+### 2026-11-29 — Integrations frontend marketplace
+
+Replaced the generic Integrations metadata form with a responsive
+provider marketplace at `/integrations`. Added provider catalog and
+health React Query hooks, reusable provider logos/cards, search, category
+and status tabs, active-company refresh, theme support, loading states,
+reconnection controls, and confirmed disconnection.
+
+Gmail uses the real authorize/reconnect, health, callback, and disconnect
+contracts. OAuth browser callbacks now return to the configured frontend
+Integrations route with success or error query parameters, while JSON
+callback behavior remains available to non-browser callers.
+
+Added the integration presentation tests and frontend implementation
+documentation. The frontend suite passed 7 tests, the production build
+passed, and lint reported only existing unrelated warnings. The Django
+OAuth callback suite passed 14 focused tests and Django migration/system
+checks passed. Visual browser validation loaded all nine provider cards
+and correctly showed Gmail as available and the remaining providers as
+Coming Soon.
+
+### 2026-11-29 — Integrations Phase 01 backend audit
+
+Completed a read-only audit of the Google OAuth, Gmail, legacy connection
+metadata, database, API, and configuration implementation. The 18 focused
+mocked OAuth and integration tests passed against the existing
+`test_Agentix` PostgreSQL database with `--keepdb`; Django checks and
+migration-drift checks passed. PostgreSQL development database connectivity
+was confirmed. No live Google or Gmail action was performed and no migration
+was applied or source code changed.
+
+The local Google OAuth variables are absent, and
+`integrations.0002_gmaildelivery_googleoauthattempt_googlegrant` is pending
+on the development database. The detailed findings are recorded in
+[Integrations Phase 01 audit](integrations_implementation/01_BACKEND_AUDIT_AND_CONFIGURATION.md).
+
+### 2026-11-29 — Integrations Phase 02 backend implementation
+
+Applied the existing `integrations.0002_gmaildelivery_googleoauthattempt_googlegrant`
+migration to the local PostgreSQL `Agentix` database. The migration added no
+duplicate models and all four integration tables are present. Django migration
+drift and system checks pass.
+
+Added a JWT-authenticated provider catalog at
+`/api/v1/integrations/providers/` for Gmail, Google Calendar, Google Drive,
+Google Docs, Google Sheets, Trello, GitHub, Notion, and Discord. Gmail is the
+only implemented provider; the remaining providers are marked Coming Soon.
+
+Added a Gmail reconnect route, provider health diagnostics, actual grant
+authorization status, granted capabilities, account email, and legacy
+`connections` reconciliation. Verified `GoogleGrant` rows remain authoritative;
+legacy metadata cannot manually claim Gmail is connected without an OAuth
+grant.
+
+Disconnection deletes the local grant and synchronizes legacy metadata.
+Automatic token refresh remains internal. The 24 focused integration and OAuth
+tests passed with mocked providers against the preserved `test_Agentix`
+PostgreSQL database.
+
+No live Google action was performed and no provider credentials were invented.
+The local OAuth variables remain intentionally unconfigured. See
+[Phase 02 implementation](integrations_implementation/02_BACKEND_IMPLEMENTATION.md).
