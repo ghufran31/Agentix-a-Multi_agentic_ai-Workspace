@@ -138,6 +138,8 @@ class AgentRegistry:
 
 def specialist_registry(mock_executors: Mapping[str, MockExecutor] | None = None):
     """Declare a scoped subset of capabilities. No live adapters are installed."""
+    from .rag_agent import RagRequest, RagResult
+
     registry = AgentRegistry()
     mock_executors = dict(mock_executors or {})
     for agent in (
@@ -153,6 +155,9 @@ def specialist_registry(mock_executors: Mapping[str, MockExecutor] | None = None
         Agent('matching', 'Employee Matching', 'Saved-project employee ranking', (
             Capability('matching.rank', MatchingRequest, MatchingAgentResult,
                        frozenset({'projects.read', 'workforce.read'})),
+        )),
+        Agent('rag', 'Document RAG', 'Answer questions from indexed company documents', (
+            Capability('rag.answer', RagRequest, RagResult, frozenset({'documents.read'})),
         )),
         Agent('research', 'Research', 'Public web research and evidence', (
             Capability('research.search', ResearchRequest, ResearchResult),

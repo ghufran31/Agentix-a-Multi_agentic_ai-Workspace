@@ -184,6 +184,12 @@ def observe_execution(state, errors, *, mode='mock'):
         lines = [f'Specialist run {status}: {len(completed)} completed, '
                  f'{len(failed)} failed, {len(blocked)} blocked.',
                  f'Goal: {plan.goal}']
+        for result in completed:
+            if result.capability == 'rag.answer' and result.output:
+                lines.append(result.output['answer'])
+                for citation in result.output['citations']:
+                    page = f", page {citation['page']}" if citation['page'] is not None else ''
+                    lines.append(f"- {citation['title']} (document {citation['document_id']}{page})")
         create_outputs = [
             result.output for result in completed
             if result.capability == 'database.create_project' and result.output

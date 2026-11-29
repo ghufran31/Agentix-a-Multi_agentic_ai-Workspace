@@ -75,6 +75,8 @@ def _output(result):
         return {'candidates': ranking['candidates'], 'ranked_count': ranking['metadata']['ranked_count']}
     if result.capability == 'project.plan':
         return {'specification': data['structured_output']['specification']}
+    if result.capability == 'rag.answer':
+        return {key: data[key] for key in ('status', 'answer', 'citations')}
     if result.capability == 'research.search':
         return {'summary': data['summary'],
                 'sources': [{'title': item['title'], 'url': item['url']} for item in data['sources']]}

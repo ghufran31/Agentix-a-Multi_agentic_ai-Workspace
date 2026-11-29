@@ -354,7 +354,19 @@ def _research(inputs, context):
     return result, metadata
 
 
+def _rag(inputs, context):
+    from documents.rag import RagError
+    from .rag_agent import answer_question
+
+    try:
+        result = answer_question(inputs, context.company.pk)
+    except RagError as exc:
+        raise DispatchFailure(exc.code, str(exc)) from None
+    return result, {'rag_status': result.status}
+
+
 ADAPTERS = {
+    'rag.answer': _rag,
     'database.get_project': _get_project,
     'database.create_project': _create_project,
     'matching.rank': _rank,

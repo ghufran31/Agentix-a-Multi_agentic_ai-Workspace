@@ -81,8 +81,9 @@ def console_services(*, journal_only=False):
             'matching.rank',
             'project.plan',
             'research.search',
+            'rag.answer',
         }
-        permissions = {'projects.read', 'workforce.read'}
+        permissions = {'projects.read', 'workforce.read', 'documents.read'}
         if test_writes:
             caps.add('database.create_project')
             permissions.update({'projects.write', 'approvals.decide'})

@@ -1013,3 +1013,12 @@ changes and implementation decisions.
 - `git diff --check`: passed.
 - Uncommitted prior README/status/log admin-registration notes were
   preserved and extended rather than reverted.
+
+### Document RAG
+
+Added company-scoped document chunk indexing with Gemini Embedding 2, pgvector cosine retrieval, and Groq answers with verified source quotes. The original metadata table is unchanged. See [RAG Agent](RAG_AGENT.md) for setup and verification.
+
+All seven focused RAG tests passed, including pgvector ranking, tenant
+isolation, deduplication and deletion. Live Gemini and Groq checks and
+the manual Supervisor browser test passed with synthetic data. Docker
+configuration checks and ARM64 parser wheel resolution passed.

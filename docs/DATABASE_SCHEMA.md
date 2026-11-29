@@ -253,3 +253,7 @@ table, including the database check constraint requiring exactly one of
 between the selected target and the recommendation's project. It stores
 recommendation records only and does not generate recommendations or perform
 AI scoring.
+
+### Document retrieval index
+
+The RAG migration adds the derived document_chunks table. Its rows reference existing document metadata, identify their ordinal position and optional PDF page, and store extracted text, a content digest, embedding space, chunk settings, and a 768-dimensional pgvector value. The document and position pair is unique. Django deletion cascades through the document relation.

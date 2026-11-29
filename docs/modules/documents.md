@@ -2,10 +2,7 @@
 
 ## Scope
 
-The app implements only the approved `company_documents` database table
-through `CompanyDocument`. It manages document metadata and the nullable text
-`file_path` value only. It does not upload, validate, copy, or store a file at
-that path.
+The metadata API uses the approved company_documents table. The file_path field is metadata only. The RAG indexing endpoint processes explicit uploads and retains extracted text in a separate table.
 
 ## Routes
 
@@ -52,3 +49,5 @@ Run `python manage.py test documents companies accounts workforce` from
 `agentix_backend`. Tests cover create/list/retrieve/update/delete, required
 and optional values, authentication, member/write permissions, company
 scoping, inaccessible IDs, company-ID validation, and route resolution.
+
+See [Document RAG](../RAG_AGENT.md) for upload-to-index, re-indexing and retrieval. The original metadata routes retain their response fields.
