@@ -32,6 +32,7 @@ const navItems = [
   { to: "/documents", label: "Documents", icon: FileText },
   { to: "/integrations", label: "Integrations", icon: Plug },
   { to: "/recommendations", label: "Recommendations", icon: Sparkles },
+  { to: "/ai-agents", label: "AI Agents", icon: Bot },
   { to: "/settings", label: "Settings", icon: Settings },
 ]
 

@@ -1,5 +1,22 @@
 # Development log
 
+## 2026-12-01 — Manual Workspace AI Agent Management
+
+Added a separate `/ai-agents` management route and sidebar entry while
+preserving `/agents` for the AI Workspace. The company-scoped directory
+supports search, status filtering, role-based CRUD, form validation, and
+explicit deletion warnings for dependent project assignments and
+recommendations. No schema or backend behavior changed.
+
+- `node --test tests/agent-management.test.js`: 3 tests passed.
+- Targeted `oxlint` and the production frontend build passed. Build output
+  retains existing CSS at-rule and large-chunk warnings; full lint also reports
+  existing warnings outside the changed files.
+- Mock-backed local browser verification passed create, edit, delete, search,
+  member read-only controls, light/dark theme toggling, and preservation of the
+  `/agents` AI Workspace route. Its unrelated workspace API requests were not
+  mocked and returned 502 during the route check; no workspace code changed.
+
 ## 2026-11-30 — Workspace WebSocket transport
 
 Added JWT-authenticated Channels subscriptions, a Redis channel layer and

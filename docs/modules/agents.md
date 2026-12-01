@@ -50,6 +50,21 @@ requester has one of these writer roles. Agent querysets are scoped to the
 requester's memberships, so foreign-company IDs return 404 for detail,
 update, and delete.
 
+## Manual Workspace management
+
+The protected Manual Workspace route `/ai-agents` provides a company-scoped
+agent directory without changing the existing `/agents` AI Workspace route.
+Members can search and filter records read-only. Owners, admins, and managers
+can create, edit, and delete metadata. The form covers company (from the
+selected company), name, type, description, capabilities, and status. An
+agent’s company is assigned from the selected company on creation and remains
+unchanged while editing to avoid invalidating project relationships.
+
+Deleting an agent also deletes its related project-member assignments and
+recommendation records through the existing database relationships. The UI
+warns about this before confirming deletion. Agent records remain metadata
+only and do not execute tasks, call tools, or authenticate with providers.
+
 ## Tests
 
 Run `python manage.py test agents companies accounts workforce documents
@@ -57,3 +72,7 @@ integrations` from `agentix_backend`. Tests cover CRUD, defaults and field
 validation, authentication, company roles, company scoping, unauthorized
 company IDs, inaccessible records, response field safety, and route
 resolution.
+
+Run `node --test tests/agent-management.test.js` from `agentix_frontend` for
+focused tests of company scoping, search/status filters, payload normalization,
+and form validation.

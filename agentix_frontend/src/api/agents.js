@@ -6,7 +6,13 @@ export const agentKeys = { list: ["agents"], detail: (id) => ["agents", id] }
 export function useAgents() {
   return useQuery({
     queryKey: agentKeys.list,
-    queryFn: async () => (await api.get("/api/v1/agents/")).data,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get("/api/v1/agents/", { signal })
+      if (!Array.isArray(data)) {
+        throw new Error("The agent API returned an unexpected list response.")
+      }
+      return data
+    },
   })
 }
 export function useCreateAgent() {
@@ -28,6 +34,10 @@ export function useDeleteAgent() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id) => (await api.delete(`/api/v1/agents/${id}/`)).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: agentKeys.list }),
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: agentKeys.list }),
+      qc.invalidateQueries({ queryKey: ["projects"] }),
+      qc.invalidateQueries({ queryKey: ["recommendations"] }),
+    ]),
   })
 }

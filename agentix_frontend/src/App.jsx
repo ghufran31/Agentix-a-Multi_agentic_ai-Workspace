@@ -22,6 +22,7 @@ import { DocumentsPage } from "@/pages/documents/DocumentsPage"
 import { IntegrationsPage } from "@/pages/integrations/IntegrationsPage"
 import { ProfilePage } from "@/pages/profile/ProfilePage"
 import { RecommendationsPage } from "@/pages/recommendations/RecommendationsPage"
+import { AgentManagementPage } from "@/pages/agents/AgentManagementPage"
 
 import { LivingWorkspacePage } from "@/pages/agents/workspace/LivingWorkspacePage"
 
@@ -55,6 +56,7 @@ export default function App() {
           <Route path="documents" element={<DocumentsPage />} />
           <Route path="integrations" element={<IntegrationsPage />} />
           <Route path="recommendations" element={<RecommendationsPage />} />
+          <Route path="ai-agents" element={<AgentManagementPage />} />
           <Route path="profile" element={<ProfilePage />} />
         </Route>
 

@@ -1,6 +1,16 @@
 # Current status
 
-Updated: 2026-11-22
+Updated: 2026-12-01
+
+## Manual Workspace AI Agent Management
+
+Added a dedicated `/ai-agents` route and sidebar item for company-scoped
+agent metadata. Writers can create, edit, and delete records; company members
+can search and filter them read-only. The page uses existing APIs and schema,
+keeps `/agents` as the AI Workspace, and warns that deleting an agent also
+deletes related project assignments and recommendations. No schema or backend
+behavior changed. Focused frontend tests and browser verification are recorded
+in the development log.
 
 ## Current project-workflow verification
 
@@ -260,6 +270,6 @@ zero afterward.
 
 ## Not implemented
 
-The frontend remains planned. The next step is to present the verified
-recommendations implementation to the project owner and wait for approval
-before starting another app.
+Other frontend workflows remain in development. Agent records remain
+company-scoped metadata and do not execute autonomous tasks, call tools, or
+run AI workflows.

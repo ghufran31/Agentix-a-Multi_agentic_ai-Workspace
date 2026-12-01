@@ -65,8 +65,10 @@ writable only by owners, admins, and managers. No custom user table is defined.
 
 ## Not implemented
 
-The frontend remains planned. No other business app beyond those listed above
-is implemented.
+The frontend is being implemented incrementally. The Manual Workspace includes
+a company-scoped AI-agent metadata management page at `/ai-agents`; the
+existing AI Workspace remains at `/agents`. No other business app beyond
+those listed above is implemented.
 
 ## Request flow
 
