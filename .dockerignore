@@ -6,6 +6,7 @@
 !agentix_backend/**
 !deploy/
 !deploy/web-start.sh
+!deploy/deploy_database.py
 **/.env
 **/.env.*
 **/__pycache__/

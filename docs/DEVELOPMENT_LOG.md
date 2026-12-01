@@ -1238,3 +1238,14 @@ activity details, admitted only read capabilities for configured Workspace
 Gmail connections, and tested all six office states. The specialist, shared
 Workspace, and frontend suites passed. No new provider requests were made.
 Recorded permanent testing and provider-budget rules in the root `AGENTS.md`.
+
+## Agentix V1 deployment rehearsal
+
+Prepared separate Docker images for React/Nginx and Django ASGI, with a
+one-shot migration service, Redis, and a draining Supervisor worker. Added
+private shared media storage and a cross-site OAuth handoff for the production
+domains. The disposable Compose upgrade, worker, persisted WebSocket history,
+checkpoint recovery, and PostgreSQL dump/restore passed. Verified the ARM64
+frontend under emulation and resolved the ARM64 backend wheels. See the
+[V1 deployment guide](deployment/V1_DEPLOYMENT_GUIDE.md) for verification limits
+and Dokploy instructions.

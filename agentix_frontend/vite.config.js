@@ -1,28 +1,23 @@
 import path from "node:path"
 import react from "@vitejs/plugin-react"
-import { defineConfig } from "vite"
+import { defineConfig, loadEnv } from "vite"
 
-export default defineConfig({
-  plugins: [react()],
-  resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "./src"),
-    },
-  },
-  server: {
-    port: 5173,
-    proxy: {
-      "/api": {
-        target: process.env.AGENTIX_DEV_API_TARGET || "https://api-agentix.duckdns.org",
-        changeOrigin: true,
-        secure: true,
-      },
-      "/ws": {
-        target: process.env.AGENTIX_DEV_API_TARGET || "https://api-agentix.duckdns.org",
-        ws: true,
-        changeOrigin: true,
-        secure: true,
+export default defineConfig(({ mode }) => {
+  const { AGENTIX_DEV_API_TARGET } = loadEnv(mode, import.meta.dirname, "AGENTIX_DEV_")
+  const backend = AGENTIX_DEV_API_TARGET || "http://127.0.0.1:8000"
+  return {
+    plugins: [react()],
+    resolve: {
+      alias: {
+        "@": path.resolve(import.meta.dirname, "./src"),
       },
     },
-  },
+    server: {
+      port: 5173,
+      proxy: {
+        "/api": { target: backend, changeOrigin: true },
+        "/ws": { target: backend, changeOrigin: true, ws: true },
+      },
+    },
+  }
 })

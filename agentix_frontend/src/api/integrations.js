@@ -37,6 +37,7 @@ export function useGoogleAuthorize(companyId) {
       (await api.post("/api/v1/integrations/google/authorize/", {
         company_id: companyId,
         access,
+        browser_handoff: true,
       })).data,
   })
 }
@@ -47,6 +48,7 @@ export function useGoogleReconnect(companyId) {
       (await api.post("/api/v1/integrations/google/reconnect/", {
         company_id: companyId,
         access,
+        browser_handoff: true,
       })).data,
   })
 }

@@ -18,8 +18,9 @@ RUN pip install --no-cache-dir --only-binary=:all: -r /tmp/requirements/requirem
 WORKDIR /app
 COPY agentix_backend/ /app/
 COPY --chmod=755 deploy/web-start.sh /usr/local/bin/web-start
+COPY deploy/deploy_database.py /app/deploy_database.py
 RUN sed -i 's/\r$//' /usr/local/bin/web-start \
-    && install -d -o agentix -g agentix /app/staticfiles \
+    && install -d -o agentix -g agentix /app/staticfiles /app/media \
     && python -c 'from orchestrator.ml_engine.loader import load_model; load_model()'
 
 USER agentix

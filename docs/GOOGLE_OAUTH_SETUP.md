@@ -29,6 +29,7 @@
 | `GOOGLE_OAUTH_CLIENT_SECRET` | Web application client secret |
 | `GOOGLE_OAUTH_REDIRECT_URI` | Exact registered callback including trailing slash |
 | `GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY` | Generated Fernet key |
+| `AGENTIX_FRONTEND_INTEGRATIONS_URL` | Browser return URL and trusted OAuth handoff origin, for example `https://agentixx.duckdns.org/integrations` |
 
 Use the ignored local environment file or environment variables. The Gemini
 `GOOGLE_API_KEY` is independent. In Dokploy, set the four variables under
@@ -36,6 +37,13 @@ the backend Compose application's environment settings, use HTTPS and the
 matching callback domain, and apply migrations through the normal startup.
 Do not log the callback query string or authorization payload in the reverse
 proxy. The development Supervisor console remains disabled in production.
+
+For the separate DuckDNS frontend and API hosts, the React client requests a
+short-lived, one-time handoff and submits it as a top-level POST to the API.
+The API accepts the exact configured frontend origin and sets the first-party
+OAuth state cookie before redirecting to Google. The Google callback URL stays
+on the API host. For local testing, use the same host spelling in the browser,
+Vite target, registered callback, and frontend return URL.
 
 Google categorizes `gmail.send` as sensitive and `gmail.readonly` as
 restricted. Confirm external production verification and the restricted-scope

@@ -9,6 +9,12 @@ const event = (event_type, data = {}, run_id = "run") => ({
   event_type, data, run_id, timestamp: "2026-12-01T01:00:00Z", conversation_id: "chat",
 })
 
+test("configured production WebSocket URLs stay secure and local URLs stay local", () => {
+  assert.equal(workspaceSocketUrl("wss://api.example.test/ws/chat/", "https://app.example.test"),
+    "wss://api.example.test/ws/chat/")
+  assert.equal(workspaceSocketUrl("", "http://localhost:5173"), "ws://localhost:5173/ws/chat/")
+})
+
 test("replay reconstructs parallel work, results, approvals and the persisted response", () => {
   const history = [
     event("run.queued"), event("run.started"), event("plan_summary", { tasks: [

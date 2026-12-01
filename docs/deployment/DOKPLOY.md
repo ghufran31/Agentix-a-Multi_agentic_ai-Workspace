@@ -1,7 +1,11 @@
 # Deploy Agentix Django with Dokploy
 
+For the current V1 deployment, including the React frontend, use the
+[V1 deployment guide](V1_DEPLOYMENT_GUIDE.md).
+
 This stack targets the Oracle Cloud Ampere ARM64 server. It runs one
-non-root Uvicorn web container, internal Redis, and PostgreSQL 17 with pgvector. Django
+non-root Uvicorn web container, an independent Supervisor worker, internal
+Redis, and PostgreSQL 17 with pgvector. Django
 uses its existing PostgreSQL migrations, REST routes, JWT authentication,
 and versioned XGBoost artifacts. The React deployment remains separate.
 
@@ -46,9 +50,10 @@ and versioned XGBoost artifacts. The React deployment remains separate.
    `X-Forwarded-Proto`; keep trust for client-supplied forwarding headers
    disabled. [Dokploy domains](https://docs.dokploy.com/docs/core/docker-compose/domains)
 4. When authorized to deploy, start the Compose deployment and watch the
-   build and service logs. Use one web container. Its startup command
-   applies migrations and initializes the checkpointer before starting Uvicorn.
-   Schedule updates that change schema during a maintenance window.
+   build and service logs. The `migrate` service applies database migrations
+   and initializes the checkpointer before `web` and `worker` start. Schedule
+   schema changes during a maintenance window and drain the worker before
+   replacing a running deployment.
 
 ### Environment
 
@@ -76,14 +81,15 @@ console and its test write modes are disabled in production settings.
 On a fresh named volume, the bundled database image enables `vector`,
 creates the non-superuser application role, and grants it permissions to
 create migration and checkpoint tables. PostgreSQL runs this initializer
-only on an empty data directory. The web startup then runs:
+only on an empty data directory. Compose then runs the one-shot migration
+service:
 
 ```sh
-python manage.py migrate --noinput
-python manage.py setup_supervisor_checkpoints
-python manage.py collectstatic --noinput
+python /app/deploy_database.py
 ```
 
+The migration service takes a PostgreSQL advisory lock during migration and
+checkpoint setup. Web startup collects static assets before Uvicorn starts.
 Run the following from the **web container terminal** after it is healthy.
 Use the final command only if an initial Django administrator is needed.
 
@@ -98,9 +104,9 @@ return `{"status":"ok"}`. Confirm that HTTP redirects to HTTPS,
 `/dev/supervisor/` returns 404, admin static assets load, and an
 `OPTIONS` preflight from the React origin returns the expected CORS
 header. Check an authenticated endpoint with a short-lived test token.
-Set the React API base URL to `https://api.example.com/api/v1/` and
-use the existing JWT Bearer header. The production stack adds no browser
-Supervisor API and does not run paid provider probes on startup.
+Set the React API base URL to the API origin without a path and use the
+existing JWT Bearer header. The production Workspace uses the authenticated
+`/ws/chat/` WebSocket and a separate worker. Startup does not run provider probes.
 
 ## 4. Backups, restore, and updates
 
@@ -140,7 +146,7 @@ Supervisor API and does not run paid provider probes on startup.
 | --- | --- |
 | ARM64 build cannot resolve a wheel | Build on the target VM, check the Python 3.13 wheel and registry availability, and keep the model preprocessing pins intact. |
 | PostgreSQL stays unhealthy | Check the DB service logs and credentials. A pre-existing volume will not replay initialization when environment variables change. Repair or rotate roles deliberately. |
-| Web exits during migrations or checkpoint setup | Check role privileges and database connectivity. The role needs creation access in the application database. |
+| Migration service exits unsuccessfully | Check the `migrate` logs and the database role privileges. The role needs creation access in the application database. Web and worker wait for successful migration. |
 | HTTPS redirect loop or 400 | Verify the Dokploy domain target, TLS forwarding, and exact `DJANGO_ALLOWED_HOSTS`. |
 | React fails a preflight | Check the frontend origin including scheme and port, the API prefix, and whether the request reaches Django through HTTPS. |
 | Admin static files 404 or manifest errors | Check startup `collectstatic` logs, then confirm Django serves the hashed path under `/static/`. |

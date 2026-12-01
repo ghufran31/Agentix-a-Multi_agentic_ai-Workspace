@@ -1,15 +1,35 @@
+import signal
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
 from companies.models import Company, CompanyUser
 from .core.plan_schemas import ExecutionError, ExecutionPlan, ExecutionSummary, PlannerDecision, TaskResult
+from .management.commands import run_workspace_worker
 from .models import WorkspaceConversation, WorkspaceRun
 from .workspace_runs import claim_next_run, execute_claimed_run, stream_summary
+
+
+class WorkspaceWorkerCommandTests(SimpleTestCase):
+    def test_sigterm_finishes_active_run_and_stops_claiming(self):
+        claimed_run = object()
+        with (
+            patch.object(run_workspace_worker.signal, 'signal', return_value=signal.SIG_DFL) as install,
+            patch.object(run_workspace_worker, 'claim_next_run', return_value=claimed_run) as claim,
+            patch.object(run_workspace_worker, 'execute_claimed_run') as execute,
+            patch.object(run_workspace_worker, 'close_old_connections') as close,
+        ):
+            execute.side_effect = lambda _run: install.call_args.args[1](signal.SIGTERM, None)
+            run_workspace_worker.Command().handle(once=False)
+
+        claim.assert_called_once_with()
+        execute.assert_called_once_with(claimed_run)
+        install.assert_called_with(signal.SIGTERM, signal.SIG_DFL)
+        self.assertEqual(close.call_count, 2)
 
 
 class WorkspaceRunTests(APITestCase):

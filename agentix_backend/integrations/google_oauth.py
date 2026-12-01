@@ -81,6 +81,15 @@ def _store(data):
     return _cipher().encrypt(json.dumps(data).encode())
 
 
+def _authorization_url(scope, state):
+    return AUTH_URL + '?' + urlencode({
+        'client_id': settings.GOOGLE_OAUTH_CLIENT_ID, 'redirect_uri': settings.GOOGLE_OAUTH_REDIRECT_URI,
+        'response_type': 'code', 'scope': f'openid email {scope}', 'access_type': 'offline',
+        'include_granted_scopes': 'true', 'prompt': 'consent select_account', 'state': state,
+        'code_challenge': _challenge(state), 'code_challenge_method': 'S256',
+    })
+
+
 def begin(user_id, company_id, scope):
     _cipher()
     if scope not in {GMAIL_READ, GMAIL_SEND} or not _member(user_id, company_id):
@@ -91,12 +100,21 @@ def begin(user_id, company_id, scope):
     GoogleOAuthAttempt.objects.create(user_id=user_id, company_id=company_id,
                                       state_digest=_digest(state), requested_scope=scope,
                                       expires_at=now + timedelta(minutes=10))
-    return AUTH_URL + '?' + urlencode({
-        'client_id': settings.GOOGLE_OAUTH_CLIENT_ID, 'redirect_uri': settings.GOOGLE_OAUTH_REDIRECT_URI,
-        'response_type': 'code', 'scope': f'openid email {scope}', 'access_type': 'offline',
-        'include_granted_scopes': 'true', 'prompt': 'consent select_account', 'state': state,
-        'code_challenge': _challenge(state), 'code_challenge_method': 'S256',
-    }), state
+    return _authorization_url(scope, state), state
+
+
+@transaction.atomic
+def handoff(state):
+    _cipher()
+    attempt = GoogleOAuthAttempt.objects.select_for_update().filter(
+        state_digest=_digest(state), expires_at__gt=timezone.now(),
+    ).first()
+    if attempt is None or not _member(attempt.user_id, attempt.company_id):
+        raise GoogleError('google_invalid_state', 400)
+    browser_state = secrets.token_urlsafe(32)
+    attempt.state_digest = _digest(browser_state)
+    attempt.save(update_fields=['state_digest'])
+    return _authorization_url(attempt.requested_scope, browser_state), browser_state
 
 
 def _exchange(fields):

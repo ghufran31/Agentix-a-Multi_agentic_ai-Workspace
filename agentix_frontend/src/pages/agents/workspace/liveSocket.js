@@ -1,6 +1,6 @@
 export function workspaceSocketUrl(base, origin) {
   const url = new URL("/ws/chat/", new URL(base || origin, origin))
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
+  url.protocol = ["https:", "wss:"].includes(url.protocol) ? "wss:" : "ws:"
   return url.href
 }
 

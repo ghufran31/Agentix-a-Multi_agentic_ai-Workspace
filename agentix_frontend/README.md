@@ -155,20 +155,20 @@ git clone YOUR_GITHUB_REPOSITORY_URL
 ### 2. Open the Project Folder
 
 ```bash
-cd agentix-frontend
+cd agentix_frontend
 ```
 
 ### 3. Install Dependencies
 
 ```bash
-npm install
+npm ci
 ```
 
 ### 4. Configure Environment Variables
 
-Create a `.env` file in the project root and configure the required frontend environment variables.
-
-Use `.env.example` as a reference.
+Copy `.env.example` to `.env` inside `agentix_frontend`. With blank
+Vite URL values, the development server proxies `/api` and `/ws` to
+`AGENTIX_DEV_API_TARGET`, which defaults to `http://127.0.0.1:8000`.
 
 **Note:** Never upload your actual `.env` file or private credentials to GitHub.
 
@@ -181,8 +181,21 @@ npm run dev
 ### 6. Open in Browser
 
 ```text
-http://localhost:5173
+http://127.0.0.1:5173
 ```
+
+For local Google OAuth, use the same frontend origin in the backend's
+`AGENTIX_FRONTEND_INTEGRATIONS_URL` and register the exact local backend
+callback URL with Google. Use `127.0.0.1` consistently, or use `localhost`
+consistently and change both environment settings to match.
+
+### Production image
+
+The multi-stage build runs Vite with Node and serves the resulting app with
+non-root Nginx on port `8080`. In Dokploy, use the repository-relative
+Dockerfile `agentix_frontend/Dockerfile`, Docker context `agentix_frontend`,
+and the public build arguments in `.env.production.example`. The domain
+target is port `8080` and the health endpoint is `/healthz`.
 
 ## 🖥️ Application Modules
 

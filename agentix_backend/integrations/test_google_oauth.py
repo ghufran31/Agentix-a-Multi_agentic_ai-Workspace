@@ -81,6 +81,43 @@ class GoogleOAuthTests(TestCase):
             'http://127.0.0.1:5173/integrations?oauth=success',
         ))
 
+    @override_settings(
+        GOOGLE_OAUTH_REDIRECT_URI='https://api-agentix.duckdns.org/api/v1/integrations/google/callback/',
+        AGENTIX_FRONTEND_INTEGRATIONS_URL='https://agentixx.duckdns.org/integrations',
+    )
+    @patch.object(oauth, '_account', return_value='demo@example.com')
+    @patch.object(oauth, '_exchange')
+    def test_separate_site_browser_handoff_sets_cookie_and_is_single_use(self, exchange, account):
+        exchange.return_value = {'access_token': 'synthetic-access', 'refresh_token': 'synthetic-refresh',
+                                 'expires_in': 3600, 'scope': oauth.GMAIL_READ}
+        origin = 'https://agentixx.duckdns.org'
+        started = self.client.post(self.base + 'authorize/', {**self.query, 'browser_handoff': True},
+                                   format='json', HTTP_ORIGIN=origin)
+        self.assertEqual(started.status_code, 200)
+        self.assertEqual(started.data['handoff_url'],
+                         'https://api-agentix.duckdns.org/api/v1/integrations/google/handoff/')
+        self.assertFalse(started.cookies)
+        payload = {'ticket': started.data['handoff_token']}
+        browser = APIClient()
+        denied = browser.post(self.base + 'handoff/', payload, HTTP_ORIGIN='https://untrusted.duckdns.org')
+        self.assertEqual(denied.status_code, 403)
+        handoff = browser.post(self.base + 'handoff/', payload, HTTP_ORIGIN=origin)
+        self.assertEqual(handoff.status_code, 303)
+        self.assertEqual(urlparse(handoff['Location']).hostname, 'accounts.google.com')
+        oauth_state = parse_qs(urlparse(handoff['Location']).query)['state'][0]
+        cookie = handoff.cookies['agentix_google_oauth_state']
+        self.assertEqual(cookie.value, oauth_state)
+        self.assertEqual(cookie['samesite'], 'Lax')
+        self.assertTrue(cookie['secure'])
+        self.assertTrue(cookie['httponly'])
+        self.assertEqual(browser.post(self.base + 'handoff/', payload, HTTP_ORIGIN=origin).status_code, 400)
+        callback = browser.get(self.base + 'callback/', {'state': oauth_state, 'code': 'test'},
+                               HTTP_ACCEPT='text/html')
+        self.assertEqual(callback.status_code, 302)
+        self.assertEqual(callback['Location'], origin + '/integrations?oauth=success')
+        exchange.assert_called_once()
+        self.assertTrue(GoogleGrant.objects.filter(user=self.user, company=self.company).exists())
+
     def test_provider_catalog_is_reusable_and_masks_implementation(self):
         response = self.client.get('/api/v1/integrations/providers/', self.query)
         self.assertEqual(response.status_code, 200)

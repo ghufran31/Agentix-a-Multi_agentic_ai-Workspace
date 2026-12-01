@@ -114,6 +114,19 @@ function IntegrationsPage() {
       { access: "read" },
       {
         onSuccess: (data) => {
+          if (data.handoff_url && data.handoff_token) {
+            const form = document.createElement("form")
+            form.method = "POST"
+            form.action = data.handoff_url
+            const ticket = document.createElement("input")
+            ticket.type = "hidden"
+            ticket.name = "ticket"
+            ticket.value = data.handoff_token
+            form.append(ticket)
+            document.body.append(form)
+            form.submit()
+            return
+          }
           if (!data.authorization_url) {
             setConnectingProvider(null)
             toast.error("Google did not return an authorization URL")
