@@ -1249,3 +1249,9 @@ checkpoint recovery, and PostgreSQL dump/restore passed. Verified the ARM64
 frontend under emulation and resolved the ARM64 backend wheels. See the
 [V1 deployment guide](deployment/V1_DEPLOYMENT_GUIDE.md) for verification limits
 and Dokploy instructions.
+
+## Frontend Docker endpoint defaults
+
+The ARM64 frontend image built without build arguments. The generated bundle
+contained both production endpoints. Dokploy can override them with non-empty
+build arguments. Local Vite settings are unchanged.

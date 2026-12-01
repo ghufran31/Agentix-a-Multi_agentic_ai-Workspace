@@ -35,7 +35,7 @@ Register the exact callback, including its trailing slash, in the Google OAuth w
 
 ## Frontend build arguments
 
-Copy the [frontend production example](../../agentix_frontend/.env.production.example) into **Environment → Build Time Arguments** in the Dokploy Application. Vite embeds these public values at build time, so changing either value requires rebuilding the image.
+The frontend Dockerfile uses the production URLs below when Dokploy omits the build arguments or passes empty values. To use different endpoints, set non-empty values in **Environment → Build Time Arguments** in the Dokploy Application. Vite embeds the URLs at build time, so changing either value requires rebuilding the image.
 
 ```dotenv
 VITE_API_BASE_URL=https://api-agentix.duckdns.org
