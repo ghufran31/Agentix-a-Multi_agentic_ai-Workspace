@@ -43,6 +43,23 @@ if not DB_PASSWORD:
 DEBUG = True
 
 ALLOWED_HOSTS = []
+ASGI_APPLICATION = 'config.asgi.application'
+REDIS_URL = os.environ.get('REDIS_URL') or 'redis://127.0.0.1:6379/0'
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels_redis.core.RedisChannelLayer',
+        'CONFIG': {
+            # Channels uses a five-second blocking Redis read. Leave room for a normal empty poll.
+            'hosts': [{'address': REDIS_URL, 'socket_timeout': 12, 'socket_connect_timeout': 3}],
+            'capacity': 100, 'expiry': 30,
+        },
+    },
+}
+WEBSOCKET_ALLOWED_ORIGINS = [
+    origin.strip() for origin in os.environ.get(
+        'WEBSOCKET_ALLOWED_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173',
+    ).split(',') if origin.strip()
+]
 
 
 # Application definition
@@ -207,6 +224,20 @@ GROQ_TEMPERATURE = float(os.environ.get('GROQ_TEMPERATURE', '0'))
 GROQ_REQUEST_TIMEOUT = float(os.environ.get('GROQ_REQUEST_TIMEOUT', '60'))
 GROQ_MAX_RETRIES = int(os.environ.get('GROQ_MAX_RETRIES', '2'))
 GROQ_MAX_TOKENS = int(os.environ.get('GROQ_MAX_TOKENS', '16384'))
+CEREBRAS_API_KEY = os.environ.get('CEREBRAS_API_KEY', '')
+CEREBRAS_MODEL_NAME = os.environ.get('CEREBRAS_MODEL_NAME', 'gpt-oss-120b')
+CEREBRAS_REQUEST_TIMEOUT = float(os.environ.get('CEREBRAS_REQUEST_TIMEOUT', '30'))
+CEREBRAS_MAX_RETRIES = int(os.environ.get('CEREBRAS_MAX_RETRIES', '1'))
+CEREBRAS_MAX_TOKENS = int(os.environ.get('CEREBRAS_MAX_TOKENS', '4096'))
+CEREBRAS_FREE_TIER_CONFIRMED = _env_flag('CEREBRAS_FREE_TIER_CONFIRMED')
+LLM_USAGE_LOG_ENABLED = _env_flag('LLM_USAGE_LOG_ENABLED', 'true')
+LLM_PLANNER_HISTORY_MESSAGES = max(0, min(12, int(os.environ.get('LLM_PLANNER_HISTORY_MESSAGES', '12'))))
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {'llm_metrics': {'class': 'logging.StreamHandler'}},
+    'loggers': {'agentix.llm.usage': {'handlers': ['llm_metrics'], 'level': 'INFO', 'propagate': False}},
+}
 
 OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '')
 OPENROUTER_MODEL_NAME = os.environ.get('OPENROUTER_MODEL_NAME', '')

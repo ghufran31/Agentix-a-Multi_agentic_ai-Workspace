@@ -1,3 +1,4 @@
+import re
 from dataclasses import replace
 from uuid import uuid4
 
@@ -14,6 +15,35 @@ from projects.models import Project
 from .approvals import ApprovalDecision, ApprovalRequest
 from .builder import build_persistent_graph
 from .events import stream_execution
+
+_PROJECT_REFERENCE = re.compile(
+    r'\b(?P<noun>projects?)(?:\s+(?P<label>ids?)\b\s*[:=#]?\s*|\s*#\s*|\s+)'
+    r'(?P<number>[+-]?[0-9]+)(?![\w-]|[.,][0-9])',
+    re.IGNORECASE,
+)
+_ADDITIONAL_PROJECT_REFERENCE = re.compile(
+    r'\s*(?:,|/|\bor\b|\band\b)\s*#?\s*([+-]?[0-9]+)(?![\w-]|[.,][0-9])'
+    r'(?=\s*(?:[,/!.?;)]|\b(?:and|or|please)\b|$))',
+    re.IGNORECASE,
+)
+_MAX_PROJECT_ID = 2**63 - 1
+
+
+def _mentioned_project_ids(request):
+    """Read explicit project identifiers from the current user turn only."""
+    values = []
+    for match in _PROJECT_REFERENCE.finditer(request):
+        if any((match.group(name) or '').lower().endswith('s') for name in ('noun', 'label')):
+            return {None}
+        values.append(match.group('number'))
+        end = match.end()
+        while (additional := _ADDITIONAL_PROJECT_REFERENCE.match(request, end)) is not None:
+            values.append(additional.group(1))
+            end = additional.end()
+    return {
+        int(value) if len(value) <= 20 else None
+        for value in values
+    }
 
 
 class ConversationConflict(RuntimeError):
@@ -57,9 +87,9 @@ class SupervisorConversations:
             permissions=frozenset(permissions),
         )
 
-    def create_thread(self, user, company_id):
+    def create_thread(self, user, company_id, *, identifier=None):
         context = self._context(user, company_id)
-        return signing.dumps([self._mode, context.company_id, context.user_id, uuid4().hex],
+        return signing.dumps([self._mode, context.company_id, context.user_id, identifier or uuid4().hex],
                              salt=self._salt)
 
     def _config(self, thread, context):
@@ -83,7 +113,7 @@ class SupervisorConversations:
             return self._graph.get_state(config).values
 
     def turn(self, thread, user, company_id, request, *, project_id=None, project_requirements=None,
-             execution_id=None, events=None, claim=None):
+             execution_id=None, events=None, claim=None, workspace_details=False):
         if not isinstance(request, str) or not request.strip() or len(request) > 4000:
             raise ValueError('A request of 1 to 4000 characters is required.')
         context = self._context(user, company_id)
@@ -96,7 +126,14 @@ class SupervisorConversations:
             if snapshot.next:
                 raise ConversationConflict('Resolve the current execution before starting a new turn.')
             data = {'request': request, 'execution_id': execution_id or uuid4().hex, 'thread_id': thread_id}
-            effective_project = project_id if project_id is not None else snapshot.values.get('project_id')
+            mentioned_ids = _mentioned_project_ids(request) if self._mode == 'real' and project_id is None else set()
+            if len(mentioned_ids) == 1:
+                mentioned_id = next(iter(mentioned_ids))
+                if mentioned_id is not None and 0 < mentioned_id <= _MAX_PROJECT_ID:
+                    project_id = mentioned_id
+            # A new ambiguous selection must never fall back to the previous project.
+            selecting_project = project_id is not None or bool(mentioned_ids)
+            effective_project = project_id if selecting_project else snapshot.values.get('project_id')
             if effective_project is not None:
                 project = Project.objects.filter(
                     pk=effective_project, company_id=context.company_id,
@@ -108,20 +145,22 @@ class SupervisorConversations:
                     project_deadline=project.deadline.isoformat() if project.deadline else None,
                 )
                 data['project_id'] = effective_project
-            if project_id is not None:
+            if selecting_project:
                 data.update(project_id=project_id, project_requirements={})
             if project_requirements is not None:
                 data['project_requirements'] = project_requirements
             if claim is not None:
                 claim(data['execution_id'], check_only=False)
-            return self._run(data, config, context, data['execution_id'], events)
+            return self._run(data, config, context, data['execution_id'], events, workspace_details=workspace_details)
 
-    def _run(self, data, config, context, execution_id, events):
+    def _run(self, data, config, context, execution_id, events, *, workspace_details=False):
         if events is None:
             return self._graph.invoke(data, config, context=context, durability='sync')
-        return stream_execution(self._graph, data, config, context, execution_id, events)
+        return stream_execution(self._graph, data, config, context, execution_id, events,
+                                workspace_details=workspace_details)
 
-    def resume(self, thread, user, company_id, *, approval_id, execution_id, approved, events=None):
+    def resume(self, thread, user, company_id, *, approval_id, execution_id, approved, events=None,
+               workspace_details=False):
         try:
             decision = ApprovalDecision(approval_id=approval_id, approved=approved)
         except ValidationError:
@@ -146,4 +185,4 @@ class SupervisorConversations:
             if proposal.capability not in self._registry.visible(context, allow_approvals=True):
                 raise PermissionDenied('The capability is no longer authorized.')
             command = Command(resume={interrupts[0].id: decision.model_dump()})
-            return self._run(command, config, context, execution_id, events)
+            return self._run(command, config, context, execution_id, events, workspace_details=workspace_details)

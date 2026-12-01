@@ -75,3 +75,11 @@ The manual browser test also completed in real mode. The task result
 displayed the expected synthetic answer and its verified quote. The
 Events panel showed plan validation, task dispatch, and successful
 completion.
+
+Document clients can request persisted indexing status with
+`GET /api/v1/documents/?include_index_status=true`. Each accessible row
+then includes `index_status` and `indexed_chunks`. The status is
+`not_indexed` when no chunks exist, `indexed` when all chunks use the
+configured embedding space, or `stale` when any stored chunks are
+incompatible. The indexing request returns failures separately and keeps
+the previous index on failure. The default metadata response is unchanged.

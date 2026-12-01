@@ -297,7 +297,7 @@ class GmailGraphTests(SimpleTestCase):
         structured.return_value.invoke.return_value = {'subject': 'Welcome', 'body': 'Welcome aboard.'}
         result = compose(ComposeRequest(brief='Welcome the new teammate.'), 42, 7)
         self.assertEqual(result.subject, 'Welcome')
-        factory.assert_called_once_with(provider='groq')
+        factory.assert_called_once_with()
 
     @patch('orchestrator.core.gmail_agent._get')
     @patch('orchestrator.core.gmail_agent.access_token', return_value='synthetic')

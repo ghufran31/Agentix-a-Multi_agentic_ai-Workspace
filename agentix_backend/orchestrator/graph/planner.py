@@ -211,9 +211,11 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                     ).values())[-20:]
                 ],
             }
+            history_limit = settings.LLM_PLANNER_HISTORY_MESSAGES
+            recent_messages = state.get('messages', [])[-history_limit:] if history_limit else ()
             history = [
                 type(message)(content=message.content[:1500])
-                for message in state.get('messages', [])[-12:]
+                for message in recent_messages
                 if type(message) in (HumanMessage, AIMessage) and isinstance(message.content, str)
             ]
             messages = [

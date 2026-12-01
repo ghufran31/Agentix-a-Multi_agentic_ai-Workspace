@@ -20,7 +20,11 @@ from companies.models import Company, CompanyUser
 from orchestrator.core.agent_registry import Agent, Capability, PlanningInput, specialist_registry
 from orchestrator.core.execution_context import ExecutionContext
 from orchestrator.core.specialist_dispatch import DispatchFailure, dispatch_real
-from orchestrator.graph.builder import build_integrated_graph
+from orchestrator.graph.builder import build_integrated_graph, build_persistent_graph
+from orchestrator.graph.checkpoints import memory_checkpoints
+from orchestrator.graph.conversations import SupervisorConversations
+from orchestrator.graph.events import stream_execution
+from orchestrator.workspace_runs import summary_sections
 from projects.models import Project, ProjectRequirement
 from workforce.models import Department, Employee, EmployeeAIProfile, EmployeeSkill, Skill
 
@@ -43,8 +47,60 @@ def research_result(question):
         question=question, status='ok', model_responses=2, tokens=45,
         summary={'answer': 'Fixture', 'findings': [{'claim': 'Fixture', 'urls': [url]}]},
         sources=[{'title': 'Fixture', 'url': url, 'excerpt': 'Fixture', 'provider': 'webpage'}],
-        tool_results=[{'requests': 1, 'credits': 1}],
+        tool_results=[{'name': 'search_web', 'requests': 1, 'credits': 1}, {'name': 'read_webpage'}],
     )
+
+
+class ProjectLookupConversationTests(TransactionTestCase):
+    def setUp(self):
+        users = get_user_model()
+        self.user = users.objects.create_user(username='project-lookup-owner')
+        foreign_owner = users.objects.create_user(username='foreign-lookup-owner')
+        self.company = Company.objects.create(name='Lookup company', created_by_user=self.user)
+        CompanyUser.objects.create(user=self.user, company=self.company, role=CompanyUser.Role.OWNER)
+        foreign_company = Company.objects.create(name='Foreign company', created_by_user=foreign_owner)
+        self.project = Project.objects.create(company=self.company, name='Synthetic observatory')
+        self.foreign = Project.objects.create(company=foreign_company, name='Private project')
+        self.planner = mock_planner(task('lookup', 'database.get_project', {'project_id': self.project.pk}))
+        self.service = SupervisorConversations(
+            specialist_registry(), memory_checkpoints(), mode='real', planner=self.planner,
+            grants=lambda _scope: ({'database.get_project'}, {'projects.read'}),
+        )
+        self.thread = self.service.create_thread(self.user, self.company.pk)
+
+    def test_explicit_project_id_dispatches_the_real_database_agent(self):
+        request = f'Use the Database Agent to look up existing project ID {self.project.pk} and tell me its status. Read only.'
+        events = []
+        state = self.service.turn(self.thread, self.user, self.company.pk, request, events=events.append)
+        self.assertEqual(state['decision'].outcome, 'plan')
+        lookup = state['results']['lookup']
+        self.assertEqual(lookup.agent, 'database')
+        self.assertEqual(lookup.output['execution_results'][0]['data']['project']['id'], self.project.pk)
+        self.assertIn('agent_completed', [event['type'] for event in events])
+        evidence = self.planner.invoke.call_args.args[0][-2].content
+        self.assertIn(f'"project_id": {self.project.pk}', evidence)
+
+    def test_foreign_and_unknown_project_ids_are_denied_before_planning(self):
+        for project_id in (self.foreign.pk, self.foreign.pk + 100):
+            with self.subTest(project_id=project_id), self.assertRaisesMessage(
+                PermissionDenied, 'The project is outside the authenticated scope.',
+            ):
+                self.service.turn(self.thread, self.user, self.company.pk, f'Look up project #{project_id}.')
+        self.planner.invoke.assert_not_called()
+
+    def test_ambiguous_ids_cannot_reuse_the_prior_selection(self):
+        for reference in (
+            f'project {self.project.pk} or project {self.foreign.pk}',
+            f'project ID {self.project.pk} or {self.foreign.pk}',
+            f'project IDs {self.project.pk} and {self.foreign.pk}',
+        ):
+            with self.subTest(reference=reference):
+                thread = self.service.create_thread(self.user, self.company.pk)
+                self.service.turn(thread, self.user, self.company.pk, f'Look up project {self.project.pk}.')
+                state = self.service.turn(thread, self.user, self.company.pk, f'Look up {reference}.')
+                self.assertEqual(state['decision'].outcome, 'clarification')
+                self.assertIsNone(state['project_id'])
+                self.assertNotIn('lookup', state['results'])
 
 
 class RealDispatchTests(SimpleTestCase):
@@ -199,11 +255,17 @@ class RealDispatchTests(SimpleTestCase):
 
         research.side_effect = finish_research
         synthesis.return_value.invoke.side_effect = fail_synthesis
-        graph = build_integrated_graph(self.registry, mode='real', planner=mock_planner(
+        graph = build_persistent_graph(self.registry, mode='real', checkpointer=memory_checkpoints().saver,
+                                       planner=mock_planner(
             task('research', 'research.search', {'question': question}),
             task('draft', 'project.plan', {'task': 'Draft a Flutter store without saving.'}),
         ))
-        state = graph.invoke({'request': 'Research and plan independently'}, context=self.context)
+        events = []
+        state = stream_execution(
+            graph, {'request': 'Research and plan independently'},
+            {'configurable': {'thread_id': 'parallel-research'}}, self.context,
+            'parallel-research', events.append, workspace_details=True,
+        )
         self.assertEqual(state['execution_summary'].status, 'partial')
         project = state['results']['draft']
         self.assertEqual(project.error.code, 'rate_limited')
@@ -211,6 +273,14 @@ class RealDispatchTests(SimpleTestCase):
         self.assertNotIn('finish_reason', project.metadata)
         self.assertIsNone(project.output)
         self.assertEqual(state['results']['research'].output['sources'][0]['url'], 'https://example.org/')
+        result = next(event['data'] for event in events if event['type'] == 'agent_result')
+        self.assertEqual(result['result'], {'source_count': 1, 'cited_sources': [
+            {'title': 'Fixture', 'url': 'https://example.org/'},
+        ]})
+        self.assertEqual(result['tools'], ['search_web', 'read_webpage'])
+        self.assertTrue(any(event['type'] == 'agent_started' and event['task_id'] == 'research' for event in events))
+        self.assertEqual(summary_sections(state['execution_summary'])[0],
+                         'Research returned 1 source. Key finding: Fixture')
         projected = execution_state(state, False, 'real')
         self.assertEqual(projected['plan']['tasks'][1]['error'], {
             'code': 'rate_limited', 'stage': 'structured_synthesis',
@@ -451,7 +521,20 @@ class ScopedDataDispatchTests(TransactionTestCase):
                             context=self.runtime)
 
     def test_existing_project_and_real_xgboost_rank(self):
-        result = self.run_project(self.project.pk)
+        service = SupervisorConversations(
+            specialist_registry(), memory_checkpoints(), mode='real',
+            planner=mock_planner(
+                task('lookup', 'database.get_project', {'project_id': self.project.pk}),
+                task('rank', 'matching.rank', {'project_id': self.project.pk, 'top_n': 2}, depends_on=['lookup']),
+            ),
+            grants=lambda _scope: ({'database.get_project', 'matching.rank'},
+                                   {'projects.read', 'workforce.read'}),
+        )
+        user, company_id = self.context.user, self.context.company.pk
+        thread = service.create_thread(user, company_id)
+        events = []
+        result = service.turn(thread, user, company_id, f'Rank employees for project #{self.project.pk}.',
+                              events=events.append, workspace_details=True)
         self.assertEqual(result['task_statuses'], {'lookup': 'done', 'rank': 'done'})
         output = result['results']['rank'].output['structured_output']
         self.assertEqual(output['metadata']['project_id'], self.project.pk)
@@ -461,6 +544,12 @@ class ScopedDataDispatchTests(TransactionTestCase):
         self.assertEqual([candidate['employee_id'] for candidate in output['candidates']],
                          [self.employees[1].pk, self.employees[0].pk])
         self.assertGreater(output['candidates'][0]['model_score'], output['candidates'][1]['model_score'])
+        rank_event = next(event['data'] for event in events
+                          if event['type'] == 'agent_result' and event['task_id'] == 'rank')
+        self.assertEqual(rank_event['result']['candidates'][0]['employee_id'], self.employees[1].pk)
+        self.assertEqual(rank_event['tools'], ['rank_project_employees'])
+        self.assertIn(f'Ranked 2 employees. Employee #{self.employees[1].pk} ranked first.',
+                      summary_sections(result['execution_summary']))
 
     def test_foreign_project_is_not_found_and_matching_is_blocked(self):
         result = self.run_project(self.foreign.pk)

@@ -44,7 +44,7 @@ def answer_question(inputs, company_id):
     if not rows:
         return RagResult(status='no_evidence', answer='No indexed evidence was found.', citations=[])
     evidence = {row[0]: row[1:] for row in rows}
-    model = structured_llm(get_llm(provider='groq'), DraftAnswer)
+    model = structured_llm(get_llm(), DraftAnswer)
     try:
         draft = DraftAnswer.model_validate(model.invoke([
             SystemMessage(content=(

@@ -8,11 +8,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     expose:
       - "8000"
     networks:
       - default
       - database
+      - realtime
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?Set DJANGO_ALLOWED_HOSTS}
@@ -23,8 +26,25 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
       DB_HOST: db
       DB_PORT: "5432"
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      WEBSOCKET_ALLOWED_ORIGINS: ${WEBSOCKET_ALLOWED_ORIGINS:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL_NAME: ${GROQ_MODEL_NAME:-openai/gpt-oss-120b}
+      GROQ_TEMPERATURE: ${GROQ_TEMPERATURE:-0}
+      GROQ_REQUEST_TIMEOUT: ${GROQ_REQUEST_TIMEOUT:-60}
+      GROQ_MAX_RETRIES: ${GROQ_MAX_RETRIES:-2}
+      GROQ_MAX_TOKENS: ${GROQ_MAX_TOKENS:-16384}
+      CEREBRAS_API_KEY: ${CEREBRAS_API_KEY:-}
+      CEREBRAS_MODEL_NAME: ${CEREBRAS_MODEL_NAME:-gpt-oss-120b}
+      CEREBRAS_REQUEST_TIMEOUT: ${CEREBRAS_REQUEST_TIMEOUT:-30}
+      CEREBRAS_MAX_RETRIES: ${CEREBRAS_MAX_RETRIES:-1}
+      CEREBRAS_MAX_TOKENS: ${CEREBRAS_MAX_TOKENS:-4096}
+      CEREBRAS_FREE_TIER_CONFIRMED: ${CEREBRAS_FREE_TIER_CONFIRMED:-false}
+      LLM_USAGE_LOG_ENABLED: ${LLM_USAGE_LOG_ENABLED:-true}
+      LLM_PLANNER_HISTORY_MESSAGES: ${LLM_PLANNER_HISTORY_MESSAGES:-12}
+      GEMINI_REQUEST_TIMEOUT: ${GEMINI_REQUEST_TIMEOUT:-30}
+      OPENROUTER_TIMEOUT_MS: ${OPENROUTER_TIMEOUT_MS:-30000}
+      OPENROUTER_MAX_TOKENS: ${OPENROUTER_MAX_TOKENS:-1024}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODEL_NAME: ${OPENROUTER_MODEL_NAME:-openrouter/free}
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
@@ -62,9 +82,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-Agentix <noreply@example.com>}
-      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
-      GUNICORN_THREADS: ${GUNICORN_THREADS:-2}
-      GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-120}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-${GUNICORN_WORKERS:-2}}
     healthcheck:
       test:
         - CMD
@@ -101,9 +119,22 @@ services:
       start_period: 30s
       retries: 10
 
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    networks:
+      - realtime
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
 volumes:
   postgres_data:
 
 networks:
   database:
+    internal: true
+  realtime:
     internal: true

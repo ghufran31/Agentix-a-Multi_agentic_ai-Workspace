@@ -50,7 +50,7 @@ def build_integrated_graph(registry, *, planner=None, limits=PlanLimits(), mode=
 
 
 def build_persistent_graph(registry, *, checkpointer, mode='mock', planner=None,
-                           limits=PlanLimits(), approval_ttl=900):
+                           limits=PlanLimits(), approval_ttl=900, before_task=None):
     if checkpointer is None or mode not in {'mock', 'real', 'planning'}:
         raise ValueError('A checkpointer and supported mode are required.')
     if mode == 'mock' and not callable(getattr(planner, 'invoke', None)):
@@ -58,11 +58,11 @@ def build_persistent_graph(registry, *, checkpointer, mode='mock', planner=None,
     if not 0 < approval_ttl <= 86400:
         raise ValueError('Approval lifetime must be between zero and 86400 seconds.')
     return _build_execution_graph(registry, limits, planner, mode=mode,
-                                  checkpointer=checkpointer, approval_ttl=approval_ttl)
+                                  checkpointer=checkpointer, approval_ttl=approval_ttl, before_task=before_task)
 
 
 def _build_execution_graph(registry, limits, planner=None, *, mode=None,
-                           checkpointer=None, approval_ttl=900):
+                           checkpointer=None, approval_ttl=900, before_task=None):
     integrated = mode is not None
     real = mode == 'real'
     persistent = checkpointer is not None
@@ -90,6 +90,8 @@ def _build_execution_graph(registry, limits, planner=None, *, mode=None,
         )
 
     def execute(state: WorkerInput, runtime: Runtime[ExecutionContext]):
+        if before_task is not None:
+            before_task()
         return execute_task(
             state, runtime, registry,
             persistent=persistent, real=real, approvals=approvals,

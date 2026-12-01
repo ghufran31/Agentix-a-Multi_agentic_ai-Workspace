@@ -6,12 +6,22 @@ from django.test.signals import setting_changed
 from httpx import NetworkError, RemoteProtocolError, TimeoutException
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
 from langchain_openrouter import ChatOpenRouter
+from openai import APIConnectionError as CerebrasConnectionError, APIError as CerebrasAPIError
 from openrouter.errors import OpenRouterError
+
+from .llm_usage import LLMUsage
+
+
+PROVIDER_KEYS = {
+    'groq': 'GROQ_API_KEY', 'gemini': 'GOOGLE_API_KEY',
+    'openrouter': 'OPENROUTER_API_KEY', 'cerebras': 'CEREBRAS_API_KEY',
+}
 
 
 class LLMProviderError(RuntimeError):
-    def __init__(self, status_code=None, *, headers=None, temporary=False):
+    def __init__(self, status_code=None, *, headers=None, temporary=False, provider='OpenRouter'):
         self.status_code = status_code
         self.retry_after = (headers or {}).get('retry-after')
         self.temporary = temporary
@@ -22,7 +32,43 @@ class LLMProviderError(RuntimeError):
             404: 'model or compatible endpoint unavailable',
             429: 'rate limit reached',
         }.get(status_code, 'request failed' if status_code else 'connection failed')
-        super().__init__(f'OpenRouter {detail}' + (f' (HTTP {status_code})' if status_code else ''))
+        super().__init__(f'{provider} {detail}' + (f' (HTTP {status_code})' if status_code else ''))
+
+
+def _cerebras_error(exc):
+    return LLMProviderError(
+        getattr(exc, 'status_code', None), headers=getattr(getattr(exc, 'response', None), 'headers', None),
+        temporary=isinstance(exc, CerebrasConnectionError), provider='Cerebras',
+    )
+
+
+class AgentixCerebras(ChatOpenAI):
+    """Use the compatible endpoint and discard raw SDK error bodies."""
+
+    def _generate(self, *args, **kwargs):
+        try:
+            return super()._generate(*args, **kwargs)
+        except CerebrasAPIError as exc:
+            raise _cerebras_error(exc) from None
+
+    async def _agenerate(self, *args, **kwargs):
+        try:
+            return await super()._agenerate(*args, **kwargs)
+        except CerebrasAPIError as exc:
+            raise _cerebras_error(exc) from None
+
+    def _stream(self, *args, **kwargs):
+        try:
+            yield from super()._stream(*args, **kwargs)
+        except CerebrasAPIError as exc:
+            raise _cerebras_error(exc) from None
+
+    async def _astream(self, *args, **kwargs):
+        try:
+            async for chunk in super()._astream(*args, **kwargs):
+                yield chunk
+        except CerebrasAPIError as exc:
+            raise _cerebras_error(exc) from None
 
 
 class AgentixOpenRouter(ChatOpenRouter):
@@ -75,8 +121,8 @@ def resolve_llm_selection(model_name=None, *, provider=None, role='specialist'):
         raise ImproperlyConfigured('Unknown LLM role.')
     role_provider = getattr(settings, f'{role.upper()}_LLM_PROVIDER', 'groq')
     selected = (provider if provider is not None else role_provider).strip().lower()
-    if selected not in {'groq', 'openrouter', 'gemini'}:
-        raise ImproperlyConfigured('LLM provider must be groq, gemini, or openrouter.')
+    if selected not in PROVIDER_KEYS:
+        raise ImproperlyConfigured('LLM provider must be groq, gemini, openrouter, or cerebras.')
     role_model = getattr(settings, f'{role.upper()}_LLM_MODEL', '')
     if provider is not None and selected != role_provider.strip().lower():
         role_model = ''
@@ -89,18 +135,24 @@ def resolve_llm_selection(model_name=None, *, provider=None, role='specialist'):
 @lru_cache(maxsize=8)
 def get_llm(model_name=None, *, provider=None, role='specialist'):
     selected, model = resolve_llm_selection(model_name, provider=provider, role=role)
+    setting = PROVIDER_KEYS[selected]
+    key = getattr(settings, setting, '').strip()
+    if not key:
+        raise ImproperlyConfigured(f'Set {setting} in the repository-root .env file or environment.')
+    callbacks = [LLMUsage(selected, model, role)] if settings.LLM_USAGE_LOG_ENABLED else None
+    if selected == 'cerebras':
+        return AgentixCerebras(
+            model=model, api_key=key, base_url='https://api.cerebras.ai/v1', temperature=0,
+            use_responses_api=False, callbacks=callbacks, stream_usage=True,
+            timeout=settings.CEREBRAS_REQUEST_TIMEOUT, max_tokens=settings.CEREBRAS_MAX_TOKENS,
+            max_retries=0 if role == 'supervisor' else settings.CEREBRAS_MAX_RETRIES,
+        )
     if selected == 'gemini':
-        key = settings.GOOGLE_API_KEY.strip()
-        if not key:
-            raise ImproperlyConfigured('Set GOOGLE_API_KEY in the repository-root .env file or environment.')
         return ChatGoogleGenerativeAI(
             model=model, google_api_key=key, vertexai=False, temperature=0,
-            timeout=settings.GEMINI_REQUEST_TIMEOUT, max_retries=0,
+            timeout=settings.GEMINI_REQUEST_TIMEOUT, max_retries=0, callbacks=callbacks,
         )
     if selected == 'openrouter':
-        key = settings.OPENROUTER_API_KEY.strip()
-        if not key:
-            raise ImproperlyConfigured('Set OPENROUTER_API_KEY in the repository-root .env file or environment.')
         if not (model == 'openrouter/free' or model.endswith(':free')):
             raise ImproperlyConfigured('OpenRouter requires an explicit :free model or openrouter/free.')
         return AgentixOpenRouter(
@@ -113,29 +165,28 @@ def get_llm(model_name=None, *, provider=None, role='specialist'):
             max_retries=0,
             openrouter_provider={'require_parameters': True, 'allow_fallbacks': False},
             streaming=False,
-        )
-    api_key = getattr(settings, 'GROQ_API_KEY', '')
-    if not api_key:
-        raise ImproperlyConfigured(
-            'Set GROQ_API_KEY in the repository-root .env file or environment.'
+            callbacks=callbacks,
         )
     return ChatGroq(
-        api_key=api_key,
+        api_key=key,
         model=model,
         temperature=settings.GROQ_TEMPERATURE,
         timeout=settings.GROQ_REQUEST_TIMEOUT,
         max_retries=0 if role == 'supervisor' else settings.GROQ_MAX_RETRIES,
         max_tokens=getattr(settings, 'GROQ_MAX_TOKENS', 16384),
+        callbacks=callbacks,
     )
 
 
 def supervisor_structured_method(provider):
-    return 'function_calling' if provider in {'groq', 'openrouter'} else 'json_schema'
+    return 'function_calling' if provider != 'gemini' else 'json_schema'
 
 
 def structured_llm(model, schema, *, include_raw=False):
     if isinstance(model, ChatGoogleGenerativeAI):
         return model.with_structured_output(schema, method='json_schema', include_raw=include_raw)
+    if isinstance(model, AgentixCerebras):
+        return model.with_structured_output(schema, method='function_calling', include_raw=include_raw)
     from .plan_schemas import PlannerDecision
 
     if schema is PlannerDecision and isinstance(model, ChatGroq):
@@ -148,7 +199,8 @@ def structured_llm(model, schema, *, include_raw=False):
 
 
 def _clear_factory_cache(setting, **kwargs):
-    if setting.startswith(('GROQ_', 'OPENROUTER_', 'GEMINI_', 'GOOGLE_API_KEY', 'SPECIALIST_LLM_', 'SUPERVISOR_LLM_')):
+    if setting.startswith(('GROQ_', 'OPENROUTER_', 'GEMINI_', 'GOOGLE_API_KEY', 'CEREBRAS_', 'LLM_USAGE_',
+                           'SPECIALIST_LLM_', 'SUPERVISOR_LLM_')):
         get_llm.cache_clear()
 
 

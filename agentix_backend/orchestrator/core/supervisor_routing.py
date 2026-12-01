@@ -10,7 +10,7 @@ from groq import APIConnectionError, APIError
 from httpx import NetworkError, RemoteProtocolError, TimeoutException
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 
-from .llm_factory import LLMProviderError, resolve_llm_selection
+from .llm_factory import LLMProviderError, PROVIDER_KEYS, resolve_llm_selection
 
 
 PROVIDER_EXCEPTIONS = (
@@ -18,8 +18,6 @@ PROVIDER_EXCEPTIONS = (
     NetworkError, RemoteProtocolError, TimeoutException, TimeoutError, ConnectionError,
 )
 TEMPORARY_STATUS = {408, 429, 500, 502, 503, 504}
-KEY_SETTINGS = {'groq': 'GROQ_API_KEY', 'gemini': 'GOOGLE_API_KEY',
-                'openrouter': 'OPENROUTER_API_KEY'}
 
 
 def provider_failure(exc):
@@ -62,6 +60,8 @@ def _free_fallback(provider, model):
         return model == 'openrouter/free' or model.endswith(':free')
     if provider == 'gemini':
         return settings.GEMINI_FREE_TIER_CONFIRMED and model in {'gemini-2.5-flash', 'gemini-2.5-flash-lite'}
+    if provider == 'cerebras':
+        return settings.CEREBRAS_FREE_TIER_CONFIRMED
     return settings.GROQ_FREE_TIER_CONFIRMED and model == 'openai/gpt-oss-120b'
 
 
@@ -80,7 +80,7 @@ def invoke_with_fallback(invoke, metadata):
         provider, model = resolve_llm_selection(model, provider=provider, role='supervisor')
         attempt = {'provider': provider, 'requested_model': model}
         attempts.append(attempt)
-        if not getattr(settings, KEY_SETTINGS[provider], '').strip():
+        if not getattr(settings, PROVIDER_KEYS[provider], '').strip():
             attempt['status'] = 'missing_credentials'
             continue
         if index and not _free_fallback(provider, model):

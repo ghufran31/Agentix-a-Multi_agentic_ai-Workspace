@@ -182,7 +182,7 @@ def get_thread(inputs, user, company):
 
 
 def compose(inputs, user, company):
-    return Draft.model_validate(structured_llm(get_llm(provider='groq'), Draft).invoke([
+    return Draft.model_validate(structured_llm(get_llm(), Draft).invoke([
         ('system', 'Draft a professional email. Do not invent facts or contact details.'),
         ('human', inputs.brief),
     ]), strict=True)

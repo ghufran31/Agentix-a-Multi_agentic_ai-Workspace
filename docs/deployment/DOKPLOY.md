@@ -1,7 +1,7 @@
 # Deploy Agentix Django with Dokploy
 
 This stack targets the Oracle Cloud Ampere ARM64 server. It runs one
-non-root Gunicorn web container and PostgreSQL 17 with pgvector. Django
+non-root Uvicorn web container, internal Redis, and PostgreSQL 17 with pgvector. Django
 uses its existing PostgreSQL migrations, REST routes, JWT authentication,
 and versioned XGBoost artifacts. The React deployment remains separate.
 
@@ -47,7 +47,7 @@ and versioned XGBoost artifacts. The React deployment remains separate.
    disabled. [Dokploy domains](https://docs.dokploy.com/docs/core/docker-compose/domains)
 4. When authorized to deploy, start the Compose deployment and watch the
    build and service logs. Use one web container. Its startup command
-   applies migrations and initializes the checkpointer before starting Gunicorn.
+   applies migrations and initializes the checkpointer before starting Uvicorn.
    Schedule updates that change schema during a maintenance window.
 
 ### Environment
@@ -62,7 +62,8 @@ and versioned XGBoost artifacts. The React deployment remains separate.
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | Separate bootstrap administrator and different password. Django does not receive these values. |
 | `GROQ_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY` | Optional to boot. Set only keys needed by the selected model and research workflows. |
 | `SPECIALIST_LLM_*`, `SUPERVISOR_LLM_*` and fallback settings | Choose providers and models using the existing contract. Automatic fallback defaults off in this deployment. [Provider configuration](../orchestrator/LLM_PROVIDERS.md) |
-| `GUNICORN_WORKERS`, `GUNICORN_THREADS`, `GUNICORN_TIMEOUT` | Defaults are 2, 2, and 120 seconds. Tune worker counts against memory and latency on the target VM. |
+| `UVICORN_WORKERS` | Defaults to 2. Tune against memory and latency on the target VM. |
+| `REDIS_URL`, `WEBSOCKET_ALLOWED_ORIGINS` | Internal Redis URL and exact HTTPS origins for `/ws/chat/`. Keep Redis off public domains and ports. [WebSocket setup](../ai_workspace_implementation/08_WEBSOCKET_INFRASTRUCTURE.md) |
 
 Use a password manager or `python -c "import secrets; print(secrets.token_urlsafe(64))"`
 to generate separate secrets. Save them to the deployment environment, not

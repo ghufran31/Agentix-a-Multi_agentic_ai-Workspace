@@ -96,6 +96,19 @@ class RagPostgresTests(TestCase):
             self.assertEqual(response.data['chunks'], 1)
         self.assertEqual(embed.call_count, 1)
         rag.index_document(foreign, SimpleUploadedFile('b.txt', b'Company B evidence'))
+        unindexed = CompanyDocument.objects.create(title='Not indexed', company=a)
+        listed = client.get(reverse('document-list'), {'include_index_status': 'true'})
+        self.assertEqual(listed.status_code, 200)
+        rows = {row['id']: row for row in listed.data}
+        self.assertEqual(set(rows), {doc.pk, unindexed.pk})
+        self.assertEqual((rows[doc.pk]['index_status'], rows[doc.pk]['indexed_chunks']), ('indexed', 1))
+        self.assertEqual(rows[unindexed.pk]['index_status'], 'not_indexed')
+        with override_settings(EMBEDDING_MODEL='new-test-model'):
+            stale = client.get(reverse('document-list'), {'include_index_status': 'true'})
+            rows = {row['id']: row for row in stale.data}
+            self.assertEqual(rows[doc.pk]['index_status'], 'stale')
+        unchanged = client.get(reverse('document-list'))
+        self.assertNotIn('index_status', unchanged.data[0])
         distractor = CompanyDocument.objects.create(title='Distractor', company=a)
         embed.return_value = vector_literal([0, 1] + [0] * 766)
         rag.index_document(distractor, SimpleUploadedFile('other.txt', b'Unrelated evidence'))

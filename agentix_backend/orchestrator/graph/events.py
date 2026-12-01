@@ -1,12 +1,64 @@
 """Translate LangGraph runtime updates into a browser-safe event contract."""
 from datetime import datetime, timezone
+from re import fullmatch
 
 from langgraph.types import Command
 
 from .console_contract import safe_task_error
 
 
-def stream_execution(graph, data, config, context, execution_id, publish):
+def workspace_result(result):
+    output = result.output or {}
+    if result.capability == 'database.create_project':
+        return {'project_id': output['project_id']} if 'project_id' in output else {}
+    if result.capability == 'database.get_project':
+        records = output.get('execution_results', [])
+        project = records[0].get('data', {}).get('project') if records else None
+        if not project:
+            return {}
+        return {'project_id': project['id'], **{key: project[key] for key in ('status', 'deadline') if key in project}}
+    if result.capability == 'matching.rank':
+        ranking = output.get('structured_output', {})
+        return {'candidates': [{key: candidate[key] for key in ('employee_id', 'rank', 'model_score')
+                                if key in candidate} for candidate in ranking.get('candidates', [])[:5]]}
+    if result.capability == 'research.search':
+        sources = output.get('sources', [])
+        cited = {url for finding in (output.get('summary') or {}).get('findings', [])
+                 for url in finding.get('urls', [])}
+        return {'source_count': len(sources), 'cited_sources': [
+            {'title': source['title'][:160], 'url': source['url']}
+            for source in sources if source['url'] in cited
+        ][:3]}
+    if result.capability == 'rag.answer':
+        return {'citation_count': len(output.get('citations', []))}
+    if result.capability == 'gmail.search':
+        return {'message_count': len(output.get('message_ids', [])),
+                'has_more': bool(output.get('next_page_token'))}
+    if result.capability == 'gmail.get_message':
+        return {'message_count': int(bool(output.get('message_id')))}
+    if result.capability == 'gmail.get_thread':
+        return {'message_count': len(output.get('messages', [])),
+                'truncated': bool(output.get('truncated'))}
+    if result.capability == 'gmail.summarize':
+        return {'has_summary': bool(output.get('summary'))}
+    if result.capability == 'project.plan':
+        specification = output.get('structured_output', {}).get('specification') or {}
+        return {'milestone_count': len(specification.get('milestones', []))}
+    return {}
+
+
+def workspace_tools(result):
+    output = result.output or {}
+    if result.capability == 'research.search':
+        return list(dict.fromkeys(entry.get('name') for entry in output.get('tool_results', [])
+                                  if entry.get('name') in ('search_web', 'read_webpage')))
+    names = output.get('tool_names', [])
+    return list(dict.fromkeys(
+        name for name in names if isinstance(name, str) and fullmatch(r'[a-zA-Z0-9_.-]{1,80}', name)
+    ))[:8]
+
+
+def stream_execution(graph, data, config, context, execution_id, publish, *, workspace_details=False):
     def emit(event_type, status, task_id=None, **details):
         publish({
             'type': event_type, 'execution_id': execution_id, 'task_id': task_id,
@@ -21,6 +73,9 @@ def stream_execution(graph, data, config, context, execution_id, publish):
         ):
             if mode == 'custom':
                 emit(update['type'], update['status'], update['task_id'], **update['data'])
+                if workspace_details and update['type'] == 'agent_started':
+                    emit('tool_activity', 'dispatching', update['task_id'],
+                         capability=update['data']['capability'])
                 continue
             for node, change in update.items():
                 if node == 'begin_turn' and not isinstance(data, Command):
@@ -31,6 +86,11 @@ def stream_execution(graph, data, config, context, execution_id, publish):
                          error_code=issues[0].code if issues else None)
                 elif node == 'validate' and not change['errors']:
                     emit('plan_validated', 'running', task_count=len(change['order']))
+                    if workspace_details and change.get('plan'):
+                        emit('plan_summary', 'running', tasks=[
+                            {'task_id': task.task_id, 'capability': task.capability,
+                             'depends_on': task.depends_on} for task in change['plan'].tasks
+                        ])
                 elif node == 'schedule':
                     for task_id in change['ready']:
                         emit('task_scheduled', 'running', task_id)
@@ -54,6 +114,9 @@ def stream_execution(graph, data, config, context, execution_id, publish):
                              capability=result.capability,
                              error_code=error['code'] if error else None,
                              **diagnostics)
+                        if workspace_details and result.status == 'done':
+                            emit('agent_result', 'done', result.task_id, capability=result.capability,
+                                 result=workspace_result(result), tools=workspace_tools(result))
         snapshot = graph.get_state(config)
         state = snapshot.values
         if not paused and not snapshot.next:

@@ -28,3 +28,15 @@ class CompanyDocumentSerializer(serializers.ModelSerializer):
                 memberships__user=request.user,
                 memberships__role__in=('owner', 'admin', 'manager'),
             ).distinct()
+
+class CompanyDocumentIndexStatusSerializer(CompanyDocumentSerializer):
+    indexed_chunks = serializers.IntegerField(read_only=True)
+    index_status = serializers.SerializerMethodField()
+
+    class Meta(CompanyDocumentSerializer.Meta):
+        fields = (*CompanyDocumentSerializer.Meta.fields, 'index_status', 'indexed_chunks')
+
+    def get_index_status(self, obj):
+        if not obj.indexed_chunks:
+            return 'not_indexed'
+        return 'indexed' if obj.indexed_chunks == obj.compatible_chunks else 'stale'

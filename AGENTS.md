@@ -23,6 +23,28 @@ Before changing the project, read `README.md` and all relevant documents under
 8. After completing the currently approved app, stop and wait for the
    project owner's approval before starting another app.
 
+## Provider testing and token usage
+
+These rules apply to the coordinating agent and every subagent.
+
+- Use mocked LLM and external provider responses for development and automated
+  tests. Run focused regressions for the approved change using synthetic fixtures
+  and disposable data.
+- Reserve real Groq calls for essential final verification. Check previous
+  results before calling a provider and reuse successful live verification
+  where it covers the same behavior.
+- The coordinating agent owns the live request budget. Subagents coordinate
+  provider use with that agent before making any live requests.
+- Keep prompts and context small. Avoid sending full datasets, long transcripts,
+  or unnecessary tool output. Use deterministic checks to verify results.
+- If a provider returns HTTP 429, stop further live requests to that provider
+  for the verification run. Report the sanitized error and continue offline.
+- Keep Gmail verification read-only. Use an authorized test account for any
+  approved live reads.
+- Record actual request counts, token usage when reported, execution duration,
+  and PASS/FAIL results. Separate mocked tests, live verification, and untested
+  behavior. Keep credentials and private payloads out of logs and reports.
+
 ## Current scope
 
 The Django `accounts` app implements registration, JWT login and refresh,

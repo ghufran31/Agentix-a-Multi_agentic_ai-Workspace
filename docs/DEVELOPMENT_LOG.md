@@ -1,5 +1,69 @@
 # Development log
 
+## 2026-11-30 — Workspace WebSocket transport
+
+Added JWT-authenticated Channels subscriptions, a Redis channel layer and
+Uvicorn startup. Verified private conversation delivery and reconnect against
+local Redis. See [WebSocket infrastructure](ai_workspace_implementation/08_WEBSOCKET_INFRASTRUCTURE.md).
+
+## 2026-11-30 — Private Workspace conversation history
+
+Added authenticated, company-scoped conversation and message APIs and connected
+the Workspace sidebar. Reopened saved transcripts after refresh and sign-out.
+See [conversation persistence](ai_workspace_implementation/07_CONVERSATION_PERSISTENCE.md).
+
+## 2026-11-30 — Chat-first Living Workspace layout
+
+Moved the office and compact activity timeline into a resizable right column
+and pinned the composer below the chat scroll area. Verified the desktop,
+tablet and mobile layouts, fullscreen office and linked agent selection.
+
+## 2026-11-30 — Centralized LLM gateway
+
+Moved Gmail and RAG generation under the shared specialist provider selection.
+Added optional Cerebras, bounded planning history, and metadata-only usage
+logging. Two live Groq requests validated structured planning and streaming.
+See the [LLM gateway guide](llm_implementation/01_CENTRALIZED_LLM_GATEWAY.md).
+
+## 2026-11-30 — Living Office graphics recovery
+
+Stabilized WebGL setup and added context-loss recovery. Verified mode switches
+and forced WebGL context loss and restoration in Balanced and Efficient.
+Seven focused tests, focused lint, and the production build passed. The trigger
+for the original intermittent loss was not reproduced.
+
+## 2026-11-30 — Living Office idle visits
+
+Added two-agent conversations, coffee and lounge visits, and task-driven
+return to assigned desks using the existing office rigs and walking clips.
+
+## 2026-11-30 — Living Office character movement
+
+Added procedural skeletal clips, staggered idle walks on separated routes,
+and desk-return behavior linked to task state. Verified seven-agent movement,
+chair docking, and dispatch during an idle walk. All 19 frontend tests passed.
+See [character movement and animations](ai_workspace_implementation/05_CHARACTER_MOVEMENT_AND_ANIMATIONS.md).
+
+## 2026-11-30 — Living AI Workspace prototype
+
+Replaced the active AI Workspace route with a 3D office, Supervisor Chat and
+agent timeline driven by one mock event adapter. The protected preview uses
+the existing authentication, company selection and theme controls. Verified
+parallel and dependent tasks, both simulated approval outcomes, and round-trip
+Manual Workspace navigation. All 16 frontend tests passed. See the
+[verification guide and screenshots](ai_workspace_implementation/04_FRONTEND_VERIFICATION.md).
+
+## 2026-11-30 — Manual Workspace analytics dashboard
+
+Added the company-scoped dashboard endpoint and redesigned the Manual Workspace
+view around server-calculated workforce, project, document and integration
+metrics. The existing creation forms open directly from authorized dashboard
+shortcuts. Verified company isolation and fixture counts on disposable PostgreSQL,
+and checked company switching, form entry, themes and responsive widths in the
+browser. All 124 backend regressions and 7 frontend tests passed. See the
+[backend contract](dashboard_implementation/01_BACKEND_ANALYTICS.md) and
+[frontend guide and screenshots](dashboard_implementation/02_FRONTEND_DASHBOARD.md).
+
 ## 2026-11-28 — Synthetic demo company seeding
 
 Added an opt-in Django command for an isolated demo company, workforce,
@@ -1118,3 +1182,59 @@ PostgreSQL database.
 No live Google action was performed and no provider credentials were invented.
 The local OAuth variables remain intentionally unconfigured. See
 [Phase 02 implementation](integrations_implementation/02_BACKEND_IMPLEMENTATION.md).
+
+## 2026-12-01 — Workspace execution and streaming
+
+Added a separate Supervisor worker, durable run and event records, reconnect
+replay, and final transcript persistence. The WebSocket Redis read timeout now
+exceeds the channel layer blocking poll. The synthetic live smoke test verified
+Groq planning and WebSocket delivery through final response persistence. The
+planner did not dispatch a specialist, leaving live task execution and response
+deltas unverified. See the [workspace streaming guide](ai_workspace_implementation/09_LIVE_AGENT_EXECUTION_AND_STREAMING.md).
+
+All 23 focused tests passed with disposable PostgreSQL and Redis. Django and Git whitespace checks passed.
+
+## 2026-12-01 — Workspace approvals and cancellation
+
+Workspace runs persist and replay project approval requests. Authorized decisions
+resume the same PostgreSQL checkpoint. Rejection blocks the proposed write, while
+cancellation stops future dispatch and preserves the event journal and transcript.
+The existing project operation receipt protects against repeated writes.
+All 27 focused tests passed with disposable PostgreSQL and local Redis.
+See the [workspace streaming guide](ai_workspace_implementation/09_LIVE_AGENT_EXECUTION_AND_STREAMING.md).
+
+## 2026-12-01 — Live Workspace frontend
+
+Connected chat, activity, approval and cancellation controls, and office
+state to the existing execution APIs. Replay restores workflow state and
+approvals when the browser reconnects. Demo execution uses a separate local
+transcript. All 27 frontend tests and the production build passed. A synthetic
+browser run verified the Groq reply and replay after refresh. Groq requested
+clarification, leaving live specialist dispatch and response deltas unverified.
+See the [frontend live integration guide](ai_workspace_implementation/10_FRONTEND_LIVE_INTEGRATION.md).
+
+## 2026-12-01 — Workspace integration verification
+
+Bound explicit project IDs in authenticated company scope before planning.
+Added replay completion acknowledgements, redacted public response deltas,
+and synchronized agent activity and approval controls with durable events.
+The live browser lookup completed in 4.864 seconds using 3,209 Groq tokens.
+The browser restored an approval after refresh and created one disposable
+project through the real adapter using a mocked draft. Queued cancellation
+passed. All 73 focused backend tests and 31 frontend tests passed.
+
+## Workspace final responses
+
+Workspace summaries now stream checked specialist findings and safe failure reasons
+as readable text. The final transcript matches the streamed text. Detailed
+results stay in Agent Activity, and summary generation uses no additional model
+request. Nine focused PostgreSQL run and approval tests passed.
+
+## Six-specialist Workspace verification
+
+Verified real specialist dispatch with mocked external providers, disposable
+PostgreSQL, and real XGBoost ranking. Added Research tool and cited-source
+activity details, admitted only read capabilities for configured Workspace
+Gmail connections, and tested all six office states. The specialist, shared
+Workspace, and frontend suites passed. No new provider requests were made.
+Recorded permanent testing and provider-budget rules in the root `AGENTS.md`.
