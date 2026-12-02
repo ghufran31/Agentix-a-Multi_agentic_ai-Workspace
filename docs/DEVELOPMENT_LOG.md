@@ -1,5 +1,59 @@
 # Development log
 
+## 2026-12-02 — End-to-end workflow verification · Phase 05
+
+Confirmed a Workspace authorization gap: `workspace_grants` omitted the
+Matching capability sets. Company members now receive Matching reads, while
+writer roles receive Matching mutations together with the existing
+`projects.write` and `approvals.decide` permissions. Added a role-grant
+regression and a Supervisor test proving disposable project deletion is
+approval-gated: rejection preserves the project, and approval deletes it.
+Updated the Phase 05 guide to reflect the later approval-gated real adapters.
+No business schema or migrations changed.
+
+- Focused PostgreSQL verification passed **13 tests in 41.404 seconds**:
+  Workspace capability grants and approval APIs, approved project planning
+  and XGBoost matching, recommendation save/status/assignment, Project
+  requirement updates, and project-deletion approval/rejection.
+- A preceding focused Workspace/Matching run passed **18 tests**. The
+  frontend approval suites had already passed **36/36 tests**; no browser
+  session was run.
+- Tests use mocked Supervisor plans and synthetic fixtures. Matching scores
+  are produced by the existing XGBoost model, not an LLM. No migrations,
+  push, or deployment occurred.
+- A synthetic live Project Agent workflow was attempted with Groq retries
+  disabled, but the Django interactive-shell wrapper reported syntax errors
+  while serializing its final result. Its workflow outcome, provider status,
+  request count, token usage, and duration could not be recovered. The
+  isolated `test_Agentix` database was subsequently verified clean (zero
+  companies, projects, recommendations, and Workspace conversations). No
+  further provider calls were made; live end-to-end verification remains
+  unconfirmed and is postponed until paid API credits are available.
+
+## 2026-12-02 — Supervisor integration verification · Phase 04
+
+Verified the complete 56-capability registry against its real adapters: all
+56 capabilities have matching handlers, all handlers bind, and there are no
+stale handler registrations. Every input and output contract is a Pydantic
+schema with extra fields forbidden and generates a JSON schema. Added
+regressions for per-capability permission visibility, approval visibility,
+and a typed Database → Project → Matching dependency plan. Existing
+capability suites exercise the authenticated approval and mutation flows.
+No integration defect was reproduced and no runtime behavior change was
+needed.
+
+- `manage.py test orchestrator.test_database_capabilities
+  orchestrator.agents.matching.test_capabilities
+  orchestrator.test_project_capabilities orchestrator.test_workspace_runs
+  orchestrator.test_supervisor_console orchestrator.test_supervisor_planner
+  orchestrator.test_real_dispatch orchestrator.test_persistent_supervisor
+  orchestrator.test_project_creation_workflow --keepdb`: 116 tests run,
+  106 passed and 10 skipped.
+- The focused Supervisor planner suite passed all 24 tests, including the
+  catalog and cross-agent dependency regressions. Django system checks passed.
+- All provider behavior was mocked or offline; no live API requests,
+  migrations, push, deployment, or Phase 05 work occurred.
+
 ## 2026-12-02 — Project Agent capability expansion · Phase 03
 
 Registered seven Project capabilities for company-scoped requirement

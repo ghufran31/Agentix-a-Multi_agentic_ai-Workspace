@@ -4,7 +4,9 @@ Use `SupervisorConversations` in `orchestrator/graph/conversations.py` as the
 server-side boundary for persistent Supervisor sessions. The Phase 01–04
 builders keep their existing interfaces. Persistent mode defaults to `mock`
 with an injected planner and mock executors. Set `mode='planning'` for
-validated proposals or `mode='real'` for the Phase 04 read-only adapters.
+validated proposals or `mode='real'` for explicitly registered real adapters.
+Later capability phases added approval-gated Database, Matching, and Project
+mutations to real mode.
 
 ## Storage and configuration
 
@@ -38,8 +40,9 @@ validated proposals or `mode='real'` for the Phase 04 read-only adapters.
    result IDs, capability names and statuses. Task references resolve only
    within the current plan.
 3. Call `inspect(thread, user, company_id)` to read restored state. For
-   approval-gated mock capabilities, independent ready tasks finish first.
-   LangGraph then interrupts at one proposed operation at a time.
+   approval-gated capabilities, independent ready tasks finish first.
+   LangGraph then interrupts at one proposed operation at a time before its
+   adapter is dispatched.
    `pending_approvals` holds the `ApprovalRequest` with string IDs for the
    approval, thread, execution, task and capability, a summary,
    validated JSON inputs, integer user and company IDs, an operation key,
@@ -56,11 +59,12 @@ validated proposals or `mode='real'` for the Phase 04 read-only adapters.
 
 ## Limits and security
 
-Real mutation adapters are disabled. The `operation_key()` contract hashes
-the thread, execution, task, capability and canonical validated inputs.
-Before a write adapter can use it, implement a durable uniqueness and receipt
-record atomically with the mutation and verify replay behavior for that
-operation. Checkpoints alone cannot guarantee exactly-once side effects.
+Real mode dispatches only registered adapters allowed by the server's trusted
+grants. Database, Matching, and Project mutations additionally require writer
+permissions and a human approval; supported writes use transactions and
+durable receipts for idempotent recovery. Checkpoints alone cannot guarantee
+exactly-once side effects, so any new write adapter must add and verify an
+appropriate durable receipt before it is enabled.
 
 Treat the checkpoint store as sensitive application data. Protect it from
 direct user access and configure retention and backups separately. The bounded

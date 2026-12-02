@@ -524,6 +524,87 @@ class DatabaseSupervisorApprovalTests(DatabaseCapabilityFixtures):
         self.assertFalse(Employee.objects.filter(employee_code='EMP-APPROVAL').exists())
         self.assertEqual(DatabaseMutationReceipt.objects.count(), 0)
 
+    def test_project_deletion_requires_and_obeys_approval(self):
+        def plan_project_deletion(project_id):
+            self.planner.invoke.return_value = {
+                'parsed': {
+                    'outcome': 'plan',
+                    'response': 'Prepared a project deletion for review.',
+                    'plan': {
+                        'goal': 'Delete a disposable project.',
+                        'tasks': [{
+                            'task_id': 'delete',
+                            'capability': 'database.delete_project',
+                            'description': 'Delete the disposable project after approval.',
+                            'inputs': {'project_id': project_id},
+                        }],
+                    },
+                },
+                'raw': AIMessage(content=''),
+            }
+
+        rejected_project = Project.objects.create(
+            company=self.company,
+            name='Disposable rejected deletion',
+        )
+        plan_project_deletion(rejected_project.pk)
+        pending_state = self.service.turn(
+            self.thread,
+            self.owner,
+            self.company.pk,
+            f'Review deletion of project {rejected_project.pk}.',
+            execution_id='reject-project-deletion',
+        )
+        rejection, = pending_state['pending_approvals']
+        self.assertEqual(rejection['capability'], 'database.delete_project')
+        self.assertTrue(rejection['review']['confirmation_required'])
+        self.assertTrue(Project.objects.filter(pk=rejected_project.pk).exists())
+        self.assertFalse(DatabaseMutationReceipt.objects.exists())
+
+        rejected_state = self.service.resume(
+            self.thread,
+            self.owner,
+            self.company.pk,
+            approval_id=rejection['approval_id'],
+            execution_id='reject-project-deletion',
+            approved=False,
+        )
+        self.assertEqual(rejected_state['approval_records']['delete']['status'], 'rejected')
+        self.assertTrue(Project.objects.filter(pk=rejected_project.pk).exists())
+        self.assertFalse(DatabaseMutationReceipt.objects.exists())
+
+        approved_project = Project.objects.create(
+            company=self.company,
+            name='Disposable approved deletion',
+        )
+        plan_project_deletion(approved_project.pk)
+        pending_state = self.service.turn(
+            self.thread,
+            self.owner,
+            self.company.pk,
+            f'Review deletion of project {approved_project.pk}.',
+            execution_id='approve-project-deletion',
+        )
+        approval, = pending_state['pending_approvals']
+        self.assertEqual(approval['capability'], 'database.delete_project')
+        self.assertTrue(Project.objects.filter(pk=approved_project.pk).exists())
+
+        approved_state = self.service.resume(
+            self.thread,
+            self.owner,
+            self.company.pk,
+            approval_id=approval['approval_id'],
+            execution_id='approve-project-deletion',
+            approved=True,
+        )
+        self.assertEqual(approved_state['approval_records']['delete']['status'], 'approved')
+        self.assertFalse(Project.objects.filter(pk=approved_project.pk).exists())
+        receipt = DatabaseMutationReceipt.objects.get(
+            company=self.company,
+            capability='database.delete_project',
+        )
+        self.assertEqual(receipt.status, DatabaseMutationReceipt.Status.COMMITTED)
+
     def test_approval_writes_once_and_duplicate_execution_recovers_receipt(self):
         self.plan_employee_create()
         state = self.service.turn(

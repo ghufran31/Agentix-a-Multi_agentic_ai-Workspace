@@ -23,6 +23,10 @@ from .core.database_capabilities import (
     WORKFORCE_WRITE_CAPABILITIES,
 )
 from .core.llm_factory import PROVIDER_KEYS
+from .core.matching_capabilities import (
+    MATCHING_MUTATION_CAPABILITIES,
+    MATCHING_READ_CAPABILITIES,
+)
 from .core.permissions import WRITER_ROLES
 from .core.project_capabilities import (
     PROJECT_MUTATION_CAPABILITIES as PROJECT_AGENT_MUTATION_CAPABILITIES,
@@ -41,6 +45,7 @@ READ_CAPABILITIES = frozenset(
     | WORKFORCE_READ_CAPABILITIES
     | AGENT_READ_CAPABILITIES
     | PROJECT_AGENT_READ_CAPABILITIES
+    | MATCHING_READ_CAPABILITIES
     | {'project.plan', 'matching.rank', 'research.search', 'rag.answer'}
 )
 READ_PERMISSIONS = frozenset({
@@ -50,6 +55,7 @@ WRITE_CAPABILITIES = frozenset(
     {'database.create_project'}
     | WORKFORCE_WRITE_CAPABILITIES
     | PROJECT_WRITE_CAPABILITIES
+    | MATCHING_MUTATION_CAPABILITIES
     | PROJECT_AGENT_MUTATION_CAPABILITIES
     | AGENT_WRITE_CAPABILITIES
 )

@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 from django.test import SimpleTestCase
 from langchain_core.messages import AIMessage, HumanMessage
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from orchestrator.agents.project.schemas import ProjectAgentOutput, ProjectAgentResult
 from orchestrator.core.agent_registry import specialist_registry
@@ -12,7 +12,11 @@ from orchestrator.core.execution_context import ExecutionContext
 from orchestrator.core.llm_factory import LLMProviderError
 from orchestrator.core.plan_schemas import ExecutionPlan, PlannerDecision, TaskResult
 from orchestrator.core.plan_validator import PlanLimits
-from orchestrator.core.specialist_dispatch import validate_real_plan
+from orchestrator.core.specialist_dispatch import (
+    ADAPTERS,
+    ensure_real_adapters,
+    validate_real_plan,
+)
 from orchestrator.graph.builder import build_planning_graph
 from orchestrator.graph.nodes import resolve_inputs
 from orchestrator.graph.planner import _bind_deadline_inputs
@@ -433,3 +437,105 @@ class PlannerTests(SimpleTestCase):
         result = self.decision('plan', task('a', 'project.plan', {'task': 'Draft'}),
                                task('b', 'project.plan', {'task': 'Revise'}))
         self.assertEqual(result['errors'][0].code, 'invalid_plan')
+
+    def test_all_registered_capabilities_have_schemas_handlers_and_permissions(self):
+        registry = specialist_registry()
+        names = set(registry._capabilities)
+        self.assertEqual(len(names), 56)
+        self.assertEqual(set(ADAPTERS), names)
+
+        ensure_real_adapters(registry)
+        permissions = frozenset().union(*(
+            capability.permissions for _, capability in registry._capabilities.values()
+        ))
+        all_access = ExecutionContext(7, 20, frozenset(names), permissions)
+        for name, (_, capability) in registry._capabilities.items():
+            self.assertIsNotNone(capability.real_adapter, name)
+            for schema in (capability.input_schema, capability.output_schema):
+                self.assertTrue(issubclass(schema, BaseModel), name)
+                self.assertEqual(schema.model_config.get('extra'), 'forbid', name)
+                self.assertTrue(schema.model_json_schema(), name)
+
+            self.assertEqual(
+                name in registry.visible(all_access),
+                not capability.approval_required,
+                name,
+            )
+            self.assertIn(name, registry.visible(all_access, allow_approvals=True))
+            for permission in capability.permissions:
+                restricted = ExecutionContext(
+                    7,
+                    20,
+                    frozenset(names),
+                    permissions - {permission},
+                )
+                self.assertNotIn(
+                    name,
+                    registry.visible(restricted, allow_approvals=True),
+                    f'{name} must require {permission}',
+                )
+
+    def test_database_project_and_matching_capabilities_form_typed_workflow(self):
+        context = ExecutionContext(
+            7,
+            20,
+            frozenset({
+                'database.list_employees',
+                'project.list_requirements',
+                'matching.rank',
+            }),
+            frozenset({'projects.read', 'workforce.read'}),
+            project_deadline='2027-01-15',
+        )
+        plan = ExecutionPlan.model_validate({
+            'goal': 'Review project requirements and eligible employees before ranking.',
+            'tasks': [
+                task(
+                    'requirements',
+                    'project.list_requirements',
+                    {'project_id': 42},
+                ),
+                task(
+                    'employees',
+                    'database.list_employees',
+                    {},
+                ),
+                task(
+                    'rank',
+                    'matching.rank',
+                    {},
+                    depends_on=['requirements', 'employees'],
+                    references={
+                        'project_id': {
+                            'task_id': 'requirements',
+                            'field': 'project_id',
+                        },
+                    },
+                ),
+            ],
+        })
+        registry = specialist_registry()
+        order = validate_real_plan(
+            plan, registry, context, PlanLimits(max_tasks=3),
+        )
+
+        self.assertEqual(order, ('requirements', 'employees', 'rank'))
+        requirement_result = TaskResult(
+            task_id='requirements',
+            agent='project',
+            capability='project.list_requirements',
+            status='done',
+            output={
+                'project_id': 42,
+                'requirements': [],
+                'total': 0,
+                'limit': 25,
+                'offset': 0,
+            },
+        )
+        resolved = resolve_inputs(
+            plan.tasks[2],
+            registry.lookup('matching.rank')[1],
+            {'requirements': requirement_result},
+        )
+        self.assertEqual(resolved.project_id, 42)

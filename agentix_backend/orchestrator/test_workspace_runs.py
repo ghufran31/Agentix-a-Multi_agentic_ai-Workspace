@@ -1,4 +1,5 @@
 import signal
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -8,13 +9,34 @@ from django.urls import reverse
 from rest_framework.test import APITestCase
 
 from companies.models import Company, CompanyUser
+from .core.matching_capabilities import (
+    MATCHING_MUTATION_CAPABILITIES,
+    MATCHING_READ_CAPABILITIES,
+)
 from .core.plan_schemas import ExecutionError, ExecutionPlan, ExecutionSummary, PlannerDecision, TaskResult
 from .management.commands import run_workspace_worker
 from .models import WorkspaceConversation, WorkspaceRun
-from .workspace_runs import claim_next_run, execute_claimed_run, stream_summary
+from .workspace_runs import claim_next_run, execute_claimed_run, stream_summary, workspace_grants
 
 
 class WorkspaceWorkerCommandTests(SimpleTestCase):
+    def test_matching_capabilities_are_granted_by_company_role(self):
+        writer_capabilities, writer_permissions = workspace_grants(
+            SimpleNamespace(role='owner'),
+        )
+        member_capabilities, member_permissions = workspace_grants(
+            SimpleNamespace(role='member'),
+        )
+
+        self.assertTrue(MATCHING_READ_CAPABILITIES <= writer_capabilities)
+        self.assertTrue(MATCHING_MUTATION_CAPABILITIES <= writer_capabilities)
+        self.assertTrue(MATCHING_READ_CAPABILITIES <= member_capabilities)
+        self.assertFalse(MATCHING_MUTATION_CAPABILITIES & member_capabilities)
+        self.assertIn('projects.write', writer_permissions)
+        self.assertIn('approvals.decide', writer_permissions)
+        self.assertNotIn('projects.write', member_permissions)
+        self.assertNotIn('approvals.decide', member_permissions)
+
     def test_sigterm_finishes_active_run_and_stops_claiming(self):
         claimed_run = object()
         with (
