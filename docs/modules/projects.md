@@ -65,6 +65,9 @@ check constraint `project_member_exactly_one_candidate`. Optional `role`
 (maximum 150) may be null, and `status` (maximum 50) defaults to `active`.
 The nested URL determines the project; `project`, `id`, and `assigned_at` are
 read-only in responses.
+The API also rejects assigning the same employee or AI agent to a project
+more than once. Create and update checks are serialized with a project-row
+lock; the approved schema is unchanged.
 
 Project status, priority, requirement priority, member type, member role,
 and member status are strings rather than enumerations in the approved DBML;

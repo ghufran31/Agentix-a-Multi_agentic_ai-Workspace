@@ -77,8 +77,9 @@ class SupervisorConversations:
         caps = set(caps)
         permissions = set(permissions)
         if scope.role not in WRITER_ROLES:
-            caps.discard('database.create_project')
-            permissions.discard('projects.write')
+            permissions.difference_update({
+                'projects.write', 'workforce.write', 'agents.write',
+            })
             if 'gmail.send' not in caps:
                 permissions.discard('approvals.decide')
         return ExecutionContext.from_django(

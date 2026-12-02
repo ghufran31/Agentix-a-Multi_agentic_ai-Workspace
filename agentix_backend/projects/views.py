@@ -1,4 +1,5 @@
 from django.shortcuts import get_object_or_404
+from django.db import transaction
 from rest_framework import generics, permissions
 
 from companies.models import CompanyUser
@@ -8,6 +9,7 @@ from .serializers import (
     ProjectMemberSerializer,
     ProjectRequirementSerializer,
     ProjectSerializer,
+    ensure_unique_project_candidate,
 )
 
 
@@ -101,6 +103,18 @@ class ProjectMemberListCreateView(NestedProjectListCreateView):
             'ai_agent',
         )
 
+    def perform_create(self, serializer):
+        project = self.get_project()
+        self.check_project_write_permission(project)
+        with transaction.atomic():
+            locked_project = Project.objects.select_for_update().get(pk=project.pk)
+            ensure_unique_project_candidate(
+                locked_project,
+                serializer.validated_data.get('employee'),
+                serializer.validated_data.get('ai_agent'),
+            )
+            serializer.save(project=locked_project)
+
 
 class ProjectMemberDetailView(
     NestedProjectView,
@@ -117,3 +131,22 @@ class ProjectMemberDetailView(
             'employee__department',
             'ai_agent',
         )
+
+    def perform_update(self, serializer):
+        project = self.get_project()
+        self.check_project_write_permission(project)
+        with transaction.atomic():
+            locked_project = Project.objects.select_for_update().get(pk=project.pk)
+            employee = serializer.validated_data.get(
+                'employee', serializer.instance.employee,
+            )
+            ai_agent = serializer.validated_data.get(
+                'ai_agent', serializer.instance.ai_agent,
+            )
+            ensure_unique_project_candidate(
+                locked_project,
+                employee,
+                ai_agent,
+                exclude_id=serializer.instance.pk,
+            )
+            serializer.save()

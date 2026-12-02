@@ -14,6 +14,14 @@ from redis.exceptions import RedisError
 from integrations.google_oauth import configured as google_configured
 
 from .core.agent_registry import specialist_registry
+from .core.database_capabilities import (
+    AGENT_READ_CAPABILITIES,
+    AGENT_WRITE_CAPABILITIES,
+    PROJECT_READ_CAPABILITIES,
+    PROJECT_WRITE_CAPABILITIES,
+    WORKFORCE_READ_CAPABILITIES,
+    WORKFORCE_WRITE_CAPABILITIES,
+)
 from .core.llm_factory import PROVIDER_KEYS
 from .core.permissions import WRITER_ROLES
 from .graph.checkpoints import open_postgres_checkpoints
@@ -24,8 +32,24 @@ from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun, Works
 from .workspace_events import WorkspaceEvent, publish_workspace_event
 
 logger = logging.getLogger(__name__)
-READ_CAPABILITIES = frozenset({'database.get_project', 'project.plan', 'matching.rank', 'research.search', 'rag.answer'})
-READ_PERMISSIONS = frozenset({'projects.read', 'workforce.read', 'documents.read'})
+READ_CAPABILITIES = frozenset(
+    PROJECT_READ_CAPABILITIES
+    | WORKFORCE_READ_CAPABILITIES
+    | AGENT_READ_CAPABILITIES
+    | {'project.plan', 'matching.rank', 'research.search', 'rag.answer'}
+)
+READ_PERMISSIONS = frozenset({
+    'projects.read', 'workforce.read', 'agents.read', 'documents.read',
+})
+WRITE_CAPABILITIES = frozenset(
+    {'database.create_project'}
+    | WORKFORCE_WRITE_CAPABILITIES
+    | PROJECT_WRITE_CAPABILITIES
+    | AGENT_WRITE_CAPABILITIES
+)
+WRITE_PERMISSIONS = frozenset({
+    'projects.write', 'workforce.write', 'agents.write', 'approvals.decide',
+})
 ACTIVE = (WorkspaceRun.Status.QUEUED, WorkspaceRun.Status.RUNNING, WorkspaceRun.Status.WAITING)
 
 
@@ -43,8 +67,8 @@ def workspace_grants(scope):
         capabilities |= {'gmail.search', 'gmail.get_message', 'gmail.get_thread', 'gmail.summarize'}
         permissions |= {'gmail.read'}
     if scope.role in WRITER_ROLES:
-        capabilities |= {'database.create_project'}
-        permissions |= {'projects.write', 'approvals.decide'}
+        capabilities |= WRITE_CAPABILITIES
+        permissions |= WRITE_PERMISSIONS
     return capabilities, permissions
 
 

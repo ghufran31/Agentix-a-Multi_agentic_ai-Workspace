@@ -6,6 +6,18 @@ from django.core.exceptions import ImproperlyConfigured
 from langchain_core.messages import AIMessage
 
 from orchestrator.core.agent_registry import Agent, AgentRegistry, Capability, specialist_registry
+from orchestrator.core.database_capabilities import (
+    AGENT_READ_CAPABILITIES,
+    AGENT_WRITE_CAPABILITIES,
+    PROJECT_READ_CAPABILITIES,
+    PROJECT_WRITE_CAPABILITIES,
+    WORKFORCE_READ_CAPABILITIES,
+    WORKFORCE_WRITE_CAPABILITIES,
+)
+from orchestrator.core.matching_capabilities import (
+    MATCHING_MUTATION_CAPABILITIES,
+    MATCHING_READ_CAPABILITIES,
+)
 from orchestrator.core.plan_schemas import Contract
 
 from integrations.google_oauth import configured as google_configured
@@ -79,20 +91,27 @@ def console_services(*, journal_only=False):
     elif mode == 'real':
         registry = specialist_registry()
         caps = {
-            'database.get_project',
             'matching.rank',
             'project.plan',
             'research.search',
             'rag.answer',
-        }
-        permissions = {'projects.read', 'workforce.read', 'documents.read'}
+        } | PROJECT_READ_CAPABILITIES | WORKFORCE_READ_CAPABILITIES | AGENT_READ_CAPABILITIES | MATCHING_READ_CAPABILITIES
+        permissions = {'projects.read', 'workforce.read', 'agents.read', 'documents.read'}
         if google_configured():
             caps.update({'gmail.search', 'gmail.get_message', 'gmail.get_thread',
                          'gmail.summarize', 'gmail.compose', 'gmail.resolve_employees', 'gmail.send'})
             permissions.update({'gmail.read', 'gmail.send', 'approvals.decide'})
         if test_writes:
-            caps.add('database.create_project')
-            permissions.update({'projects.write', 'approvals.decide'})
+            caps.update(
+                {'database.create_project'}
+                | WORKFORCE_WRITE_CAPABILITIES
+                | PROJECT_WRITE_CAPABILITIES
+                | AGENT_WRITE_CAPABILITIES
+                | MATCHING_MUTATION_CAPABILITIES
+            )
+            permissions.update({
+                'projects.write', 'workforce.write', 'agents.write', 'approvals.decide',
+            })
         planner = None
     else:
         raise ImproperlyConfigured('Supervisor console mode must be mock or real.')

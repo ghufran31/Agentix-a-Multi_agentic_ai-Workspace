@@ -30,6 +30,14 @@ PROJECT_CAPABILITIES = {
     'database.create_project',
     'matching.rank',
 }
+PROJECT_ID_CAPABILITIES = {
+    'database.get_project',
+    'matching.rank',
+    'matching.list_recommendations',
+    'matching.update_recommendation_status',
+    'matching.assign_project_member',
+    'matching.remove_project_member',
+}
 EXPLICIT_DEADLINE = re.compile(
     r'\b(?:deadline|due\s+date|due\s+by)\s*(?:(?:is|of)\s+|:\s*)?'
     r'(\d{4}-\d{2}-\d{2}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})\b',
@@ -79,37 +87,61 @@ def _requests_employee_matching(request):
 
 
 CREATE_AND_MATCH = {'project.plan', 'database.create_project', 'matching.rank'}
-SAVE_INTENT = re.compile(r'\b(?:save|persist)\b|\bcreate\b[^.!?\n]{0,120}\bproject\b', re.IGNORECASE)
+CREATE_PROJECT_INTENT = re.compile(
+    r'\b(?:create|plan|draft|start|build|design)\b[^.!?\n]{0,100}\bproject\b'
+    r'|\bnew\s+project\b',
+    re.IGNORECASE,
+)
+SAVE_RECOMMENDATIONS = re.compile(
+    r'\b(?:save|persist|store)\b[^.!?\n]{0,80}\b(?:recommendations?|matches|rankings?)\b'
+    r'|\b(?:recommendations?|matches|rankings?)\b[^.!?\n]{0,80}\b(?:save|persist|store)\b',
+    re.IGNORECASE,
+)
 NO_SAVE = re.compile(r"\b(?:do\s+not|don't|never|without|avoid|no)\b[^.!?\n]{0,60}\b(?:save|saving|persist|write|creat\w*)\b", re.IGNORECASE)
 DATE_REPLY = re.compile(r'\d{4}-\d{2}-\d{2}')
 RESET_REQUESTS = {'cancel', 'cancel request', 'never mind', 'nevermind', 'start over'}
 
 
 def _create_and_match(request, visible):
-    return (CREATE_AND_MATCH <= visible.keys() and SAVE_INTENT.search(request)
+    required = CREATE_AND_MATCH | (
+        {'matching.save_recommendations'}
+        if SAVE_RECOMMENDATIONS.search(request) else set()
+    )
+    return (required <= visible.keys() and CREATE_PROJECT_INTENT.search(request)
             and not NO_SAVE.search(request) and _requests_employee_matching(request))
 
 
-def _workflow_plan(brief):
+def _workflow_plan(brief, *, save_recommendations=False):
     instruction = (
         'Draft the specification only. Saving and employee matching are separate workflow tasks. '
         'Use this user brief for requirements:\n'
     )
     draft_task = instruction + brief if len(instruction) + len(brief) <= 4000 else brief
+    tasks = [
+        {'task_id': 'draft', 'capability': 'project.plan', 'description': 'Draft the specification.',
+         'inputs': {'task': draft_task}},
+        {'task_id': 'save', 'capability': 'database.create_project', 'description': 'Save the approved project.',
+         'depends_on': ['draft'], 'references': {'specification': {
+             'task_id': 'draft', 'field': 'structured_output',
+         }}},
+        {'task_id': 'rank', 'capability': 'matching.rank', 'description': 'Rank employees for the new project.',
+         'depends_on': ['save'], 'references': {'project_id': {
+             'task_id': 'save', 'field': 'project_id',
+         }}},
+    ]
+    if save_recommendations:
+        tasks.append({
+            'task_id': 'save_recommendations',
+            'capability': 'matching.save_recommendations',
+            'description': 'Save the verified ranking after human approval.',
+            'depends_on': ['rank'],
+            'references': {'ranking': {
+                'task_id': 'rank', 'field': 'structured_output',
+            }},
+        })
     return ExecutionPlan.model_validate({
         'goal': 'Prepare the project specification, review creation, then rank employees.',
-        'tasks': [
-            {'task_id': 'draft', 'capability': 'project.plan', 'description': 'Draft the specification.',
-             'inputs': {'task': draft_task}},
-            {'task_id': 'save', 'capability': 'database.create_project', 'description': 'Save the approved project.',
-             'depends_on': ['draft'], 'references': {'specification': {
-                 'task_id': 'draft', 'field': 'structured_output',
-             }}},
-            {'task_id': 'rank', 'capability': 'matching.rank', 'description': 'Rank employees for the new project.',
-             'depends_on': ['save'], 'references': {'project_id': {
-                 'task_id': 'save', 'field': 'project_id',
-             }}},
-        ],
+        'tasks': tasks,
     })
 
 
@@ -296,7 +328,12 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                                           decision.response, re.IGNORECASE)):
                         decision = PlannerDecision(
                             outcome='plan', response='Prepared a workflow with approval before saving.',
-                            plan=_workflow_plan(effective if len(effective) <= 4000 else original),
+                            plan=_workflow_plan(
+                                effective if len(effective) <= 4000 else original,
+                                save_recommendations=bool(
+                                    SAVE_RECOMMENDATIONS.search(effective)
+                                ),
+                            ),
                         )
                 if decision.plan is not None:
                     stage = 'plan_validation'
@@ -305,7 +342,7 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                     validate_plan(decision.plan, registry, context, limits, require_mock=False,
                                   allow_approvals=allow_approvals)
                     for task in decision.plan.tasks:
-                        if task.capability in {'database.get_project', 'matching.rank'} and (
+                        if task.capability in PROJECT_ID_CAPABILITIES and (
                             'project_id' not in task.references
                             and (
                                 type(project_id) is not int or project_id <= 0

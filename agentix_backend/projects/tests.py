@@ -241,6 +241,33 @@ class ProjectApiTests(APITestCase):
         self.assertEqual(both.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(ProjectMember.objects.count(), 0)
 
+    def test_project_member_api_rejects_duplicate_employee_and_agent_assignments(self):
+        url = reverse('project-member-list', args=(self.project.pk,))
+        employee = self.client.post(
+            url, {'employee': self.employee.pk, 'member_type': 'employee'},
+        )
+        duplicate_employee = self.client.post(
+            url, {'employee': self.employee.pk, 'member_type': 'employee'},
+        )
+        agent = self.client.post(
+            url, {'ai_agent': self.agent.pk, 'member_type': 'ai_agent'},
+        )
+        duplicate_agent = self.client.post(
+            url, {'ai_agent': self.agent.pk, 'member_type': 'ai_agent'},
+        )
+        duplicate_update = self.client.patch(
+            reverse('project-member-detail', args=(self.project.pk, agent.data['id'])),
+            {'employee': self.employee.pk, 'ai_agent': None},
+            format='json',
+        )
+
+        self.assertEqual(employee.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(duplicate_employee.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(agent.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(duplicate_agent.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(duplicate_update.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(ProjectMember.objects.filter(project=self.project).count(), 2)
+
     def test_database_enforces_exactly_one_candidate(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
             ProjectMember.objects.create(project=self.project, member_type='none')

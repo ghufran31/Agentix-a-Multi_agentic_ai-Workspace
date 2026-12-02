@@ -13,6 +13,29 @@ def writable_company_queryset(request):
     ).distinct()
 
 
+def ensure_unique_project_candidate(project, employee, ai_agent, *, exclude_id=None):
+    if employee is not None:
+        query = ProjectMember.objects.filter(
+            project=project,
+            employee=employee,
+            ai_agent__isnull=True,
+        )
+        field = 'employee'
+    else:
+        query = ProjectMember.objects.filter(
+            project=project,
+            ai_agent=ai_agent,
+            employee__isnull=True,
+        )
+        field = 'ai_agent'
+    if exclude_id is not None:
+        query = query.exclude(pk=exclude_id)
+    if query.exists():
+        raise serializers.ValidationError({
+            field: 'This candidate is already assigned to the project.'
+        })
+
+
 class ProjectSerializer(serializers.ModelSerializer):
     company = serializers.PrimaryKeyRelatedField(queryset=Company.objects.none())
 
@@ -127,4 +150,8 @@ class ProjectMemberSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {'ai_agent': 'The AI agent must belong to the project company.'}
             )
+        ensure_unique_project_candidate(
+            project, employee, ai_agent,
+            exclude_id=self.instance.pk if self.instance else None,
+        )
         return attrs

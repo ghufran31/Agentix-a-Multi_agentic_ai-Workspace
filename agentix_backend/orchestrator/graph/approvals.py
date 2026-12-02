@@ -8,6 +8,14 @@ from langgraph.types import interrupt
 from pydantic import Field, JsonValue, ValidationError
 
 from orchestrator.core.plan_schemas import Contract, ExecutionError, TaskResult
+from orchestrator.core.database_capabilities import (
+    DATABASE_MUTATION_CAPABILITIES,
+    database_approval_review,
+)
+from orchestrator.core.matching_capabilities import (
+    MATCHING_MUTATION_CAPABILITIES,
+    matching_approval_review,
+)
 
 
 class ApprovalRequest(Contract):
@@ -43,6 +51,7 @@ def operation_key(thread_id, execution_id, task_id, capability, inputs):
 def new_request(state, context, task, inputs, ttl):
     payload = inputs.model_dump(mode='json')
     review = {}
+    summary = task.description
     if task.capability == 'gmail.send':
         from orchestrator.core.gmail_agent import approval_review
 
@@ -81,9 +90,25 @@ def new_request(state, context, task, inputs, ttl):
                 ],
                 'persistence_performed': False,
             }
+    if task.capability in DATABASE_MUTATION_CAPABILITIES:
+        review = database_approval_review(task.capability, inputs, context)
+        operation = review.get('operation', 'database change')
+        summary = (
+            f'Confirm destructive operation: {operation}.'
+            if review['confirmation_required']
+            else f'Review database change: {operation}.'
+        )
+    if task.capability in MATCHING_MUTATION_CAPABILITIES:
+        review = matching_approval_review(task.capability, inputs, context)
+        operation = review.get('operation', 'matching change')
+        summary = (
+            f'Confirm destructive operation: {operation}.'
+            if review['confirmation_required']
+            else f'Review matching change: {operation}.'
+        )
     return ApprovalRequest(
         approval_id=uuid4().hex, thread_id=state['thread_id'], execution_id=state['execution_id'],
-        task_id=task.task_id, capability=task.capability, summary=task.description,
+        task_id=task.task_id, capability=task.capability, summary=summary,
         inputs=payload, user_id=context.user_id, company_id=context.company_id,
         operation_key=operation_key(state['thread_id'], state['execution_id'], task.task_id,
                                     task.capability, payload),

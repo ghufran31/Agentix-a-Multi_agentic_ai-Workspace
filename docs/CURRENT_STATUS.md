@@ -1,6 +1,56 @@
 # Current status
 
-Updated: 2026-12-01
+Updated: 2026-12-02
+
+## Supervisor Database capability expansion · Phase 01
+
+Completed the approved Phase 01 expansion: 31 company-scoped Database
+adapters now cover project list/update/delete, employee CRUD, employee AI
+profile CRUD, employee-skill assignment operations, department CRUD, skill
+CRUD, and company AI-agent CRUD. The Supervisor registry contains 44
+capabilities. Strict schemas, active-membership and writer-role checks,
+approval-gated mutations, destructive reviews, and durable idempotency
+receipts are in place. The approved business schema and existing project
+retrieval/creation contracts are unchanged.
+
+Initial offline verification passed 62 tests with one environment-dependent
+skip on SQLite; a previous single live Groq read returned a synthetic
+company-scoped department (2,359 tokens; 2.894 seconds). After PostgreSQL
+became available, migrations 0004 and 0005 were applied as prerequisites and
+0006 was applied to `Agentix`. All were verified as applied, including the
+internal receipt table.
+
+The committed registry baseline is 13 capabilities, not 10: two existing
+Database operations plus 11 other capabilities. Adding 31 new Database
+capabilities produces 44. The focused PostgreSQL capability and checkpoint
+approval suites passed all 16 tests. A wider 80-test attempt initially had
+eight errors and one failure because PostgreSQL connections were closed inside
+`TestCase` transactions; the new capability fixtures now use
+`TransactionTestCase`, and the focused rerun passed. The wider suite was not
+rerun immediately after the fix. It has since passed 68 tests with one
+environment-dependent skip, including capabilities, approvals, dispatch,
+planning, and checkpoints. Django and migration-drift checks pass, and the
+approved business schema remains unchanged. No new LLM request, push, or
+deployment occurred.
+
+## Employee Matching capability expansion · Phase 02
+
+Completed Supervisor capabilities to save verified employee rankings after
+approval; retrieve saved recommendations; update recommendation status;
+assign approved employee or active AI-agent recommendations; and remove
+project members after approval. Saving requires a direct `matching.rank`
+`structured_output` reference and persists the actual XGBoost score/rank and
+deterministic explanation. Mutations enforce company isolation, writer roles,
+human approval, transactional idempotency receipts, stale-review checks, and
+duplicate-assignment prevention. The project-member API also rejects
+duplicate candidates while locking the project.
+
+Focused PostgreSQL verification passed 110 tests across matching, database
+capabilities, approval resume, dispatch, planner, project creation, and
+projects. The mocked Supervisor workflow used the existing XGBoost artifacts
+and verified persistence occurred only after approval. No business-schema
+change or migration was needed; no live LLM request, push, or deployment
+occurred.
 
 ## Manual Workspace AI Agent Management
 

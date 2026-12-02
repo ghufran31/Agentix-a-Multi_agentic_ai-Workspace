@@ -1272,3 +1272,101 @@ and Dokploy instructions.
 The ARM64 frontend image built without build arguments. The generated bundle
 contained both production endpoints. Dokploy can override them with non-empty
 build arguments. Local Vite settings are unchanged.
+
+## 2026-12-01 — Supervisor Database capability expansion · Phase 01
+
+Expanded the Supervisor's company-scoped Database capabilities with 31
+adapters: project list/update/delete; employee CRUD; employee AI-profile CRUD;
+employee-skill assignment list/assign/update/remove; department CRUD; skill
+CRUD; and company AI-agent CRUD. The total registered capability count is 44.
+Inputs and outputs use strict bounded contracts. Reads require no approval;
+mutations require the relevant writer role and human approval. Destructive
+reviews include related records and are revalidated at dispatch. Transactional
+receipts provide idempotent retries and reject changed retry payloads.
+
+The existing project-retrieval and project-creation contracts were preserved.
+The only migration adds an internal mutation receipt and makes the internal
+project-creation receipt survive project deletion; no approved business table
+or field changed. The migration ran only against the disposable SQLite test
+database and was not applied to the development database.
+
+The focused capability module passed 11 tests. The combined capability,
+real-dispatch, Supervisor-planner, and persistent-Supervisor suite passed 62
+tests with one environment-dependent skip. Django system and migration drift
+checks passed. The test run used in-memory SQLite because local PostgreSQL
+was unavailable; PostgreSQL-checkpoint tests could not initialize with that
+backend. A single live synthetic Supervisor read passed using Groq model
+`openai/gpt-oss-120b`: 2,054 input tokens, 305 output tokens, 2,359 total,
+2.894 seconds elapsed. No 429 occurred. No push or deployment was performed.
+
+### PostgreSQL verification follow-up — 2026-12-01
+
+The committed registry contains 13 capabilities before this expansion: two
+existing Database capabilities and 11 other capabilities. The 31 new
+Database registrations therefore produce 44 total. The earlier figure of 10
+does not match the committed registry; if intended as the same total, it was
+an undercount.
+
+The requested local PostgreSQL verification could not proceed. `Agentix` is
+configured on `localhost:5432`, but `postgresql-x64-18` was stopped and the
+port was unreachable. Starting the service was denied because this session
+cannot open it. No migration was applied in this session; the database's
+migration state could not be queried, and no PostgreSQL-specific tests were
+run. The SQLite results above remain the latest successful test results.
+
+### PostgreSQL verification resumed — 2026-12-01
+
+After the owner started PostgreSQL, verified access to local development
+database `Agentix` on `localhost:5432`. Applied orchestrator migrations 0004
+and 0005 as dependencies, then applied
+`0006_alter_projectcreationreceipt_project_and_more`. Confirmed all three
+migrations are recorded and the WorkspaceRun, WorkspaceRunEvent, and
+DatabaseMutationReceipt tables exist. Django checks and
+`makemigrations --check --dry-run` passed; `docs/DATABASE_SCHEMA.md` remains
+unchanged.
+
+Ran 16 focused tests on a uniquely named disposable PostgreSQL test database:
+all passed, covering Database mutations, company/role isolation, approval,
+rejection, stale destructive review, idempotent retry, and PostgreSQL
+checkpoint resume. Django destroyed the disposable test database after the
+run. Workspace event notification warnings occurred because notification
+delivery was unavailable; durable event replay remained available.
+
+The first wider 80-test run had eight errors and one failure because the new
+capability tests used `TestCase` while dispatch closes old PostgreSQL
+connections. Changed the fixture base to `TransactionTestCase`; the focused
+16-test PostgreSQL rerun passed. The wider capability, approval, dispatch,
+planner, and checkpoint rerun later passed 68 tests with one
+environment-dependent skip. No live LLM request, push, or deployment was
+made.
+
+## 2026-12-02 — Employee Matching capability expansion · Phase 02
+
+Added five Supervisor Matching capabilities: persist employee recommendations
+from a genuine `matching.rank` result after human approval; retrieve saved
+recommendations; update status; assign an approved recommendation for an
+employee or active AI agent; and remove a project member after approval.
+Saving requires a direct `matching.rank.structured_output` dependency, so
+planner-supplied scores or candidate lists cannot be persisted. The existing
+eligibility, feature extraction, preprocessing, XGBoost artifact, and ranking
+algorithm are unchanged.
+
+Matching mutations enforce active company membership, owner/admin/manager
+permissions, exact approval identity, review freshness, transactions, and
+durable idempotency receipts in the existing internal receipt table. Employee
+assignments recheck current eligibility; AI-agent assignments require active
+same-company metadata and an approved recommendation. Project-row locks plus
+candidate checks prevent duplicate assignments in both Supervisor handlers
+and project-member API create/update operations. No business migration was
+required.
+
+Verification on PostgreSQL `test_Agentix`: the wider Phase 01 regression set
+passed 68 tests with one environment-dependent skip. The Phase 02 focused
+combined matching, database capability, approval, dispatch, planner, project
+creation, and projects suite passed 110 tests. Its mocked Supervisor workflow
+used the existing XGBoost artifacts and verified that no recommendation rows
+were written before approval, that saved decimal scores/ranks came from the
+matcher, and that retries, status changes, retrieval, employee/AI-agent
+assignment, removal, company isolation, and duplicate prevention behaved as
+expected. Workspace event notification warnings occurred, but events remained
+replayable. No live LLM/provider requests, push, or deployment occurred.

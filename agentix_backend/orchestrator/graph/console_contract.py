@@ -2,6 +2,11 @@
 
 
 from orchestrator.agents.project.validation import RECEIVED_TYPES, describe_location
+from orchestrator.core.database_capabilities import (
+    DATABASE_ADAPTER_CAPABILITIES,
+    DATABASE_MUTATION_CAPABILITIES,
+)
+from orchestrator.core.matching_capabilities import MATCHING_MUTATION_CAPABILITIES
 
 
 PROJECT_STAGES = {'tool_planning', 'structured_synthesis', 'output_validation'}
@@ -70,9 +75,24 @@ def _output(result):
             'project_id', 'name', 'description', 'deadline', 'requirements_created',
             'matched_skills', 'unresolved_skills', 'warnings', 'duplicate_recovered',
         ) if key in data}
+    if result.capability in DATABASE_ADAPTER_CAPABILITIES:
+        return data
     if result.capability == 'matching.rank':
         ranking = data['structured_output']
         return {'candidates': ranking['candidates'], 'ranked_count': ranking['metadata']['ranked_count']}
+    if result.capability == 'matching.save_recommendations':
+        return {key: data[key] for key in ('project_id', 'recommendation_ids', 'saved_count')}
+    if result.capability == 'matching.list_recommendations':
+        return data
+    if result.capability == 'matching.update_recommendation_status':
+        return {'recommendation': data['recommendation']}
+    if result.capability == 'matching.assign_project_member':
+        return {key: data[key] for key in (
+            'project_id', 'project_member_id', 'recommendation_id',
+            'employee_id', 'ai_agent_id', 'role', 'member_type', 'status',
+        )}
+    if result.capability == 'matching.remove_project_member':
+        return {key: data[key] for key in ('project_id', 'project_member_id', 'removed')}
     if result.capability == 'project.plan':
         return {'specification': data['structured_output']['specification']}
     if result.capability.startswith('gmail.'):
@@ -145,4 +165,10 @@ def _approval(record):
             'deadline', 'fields_saved', 'requirements_not_persisted',
             'additional_fields_not_persisted', 'persistence_performed',
         ) if key in review}
+    if record['capability'] in DATABASE_MUTATION_CAPABILITIES:
+        safe['summary'] = record['summary']
+        safe['review'] = record.get('review', {})
+    if record['capability'] in MATCHING_MUTATION_CAPABILITIES:
+        safe['summary'] = record['summary']
+        safe['review'] = record.get('review', {})
     return safe

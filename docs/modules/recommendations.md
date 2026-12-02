@@ -55,7 +55,15 @@ partial update, setting one non-null target automatically clears the other.
 Setting both targets to null or supplying both non-null targets is rejected.
 
 Responses contain only the fields above; no generation or scoring behavior is
-implied by the stored `score` value.
+implied by a score supplied directly to this REST API.
+
+## Supervisor Matching Agent
+
+Separately from this CRUD API, the Supervisor Matching Agent can save employee
+recommendations from its existing XGBoost ranking result after human approval.
+It does not accept planner-generated scores. Saved recommendations can be
+retrieved or status-updated through Supervisor capabilities; assignment of an
+approved recommendation and removal of a project member also require approval.
 
 The model maps to `recommendations`; migration:
 `agentix_backend/recommendations/migrations/0001_initial.py`.

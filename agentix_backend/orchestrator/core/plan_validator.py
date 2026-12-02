@@ -201,6 +201,19 @@ def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_a
                     source_task_id=reference.task_id,
                     source_field=reference.field,
                 )
+        if task.capability == 'matching.save_recommendations':
+            ranking = task.references.get('ranking')
+            if (
+                ranking is None
+                or tasks[ranking.task_id].capability != 'matching.rank'
+                or ranking.field != 'structured_output'
+            ):
+                raise _reject(
+                    'verified_ranking_required',
+                    'recommendations_must_reference_a_direct_matching_rank_result',
+                    task=task,
+                    field='ranking',
+                )
         try:
             if task.references:
                 for name, value in task.inputs.items():

@@ -20,7 +20,7 @@ class ProjectCreationReceipt(models.Model):
     )
     project = models.OneToOneField(
         Project,
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name='creation_receipt',
@@ -46,6 +46,44 @@ class ProjectCreationReceipt(models.Model):
                 name='unique_company_project_creation_operation',
             )
         ]
+
+
+class DatabaseMutationReceipt(models.Model):
+    """Durable idempotency receipts for Supervisor database mutations."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        COMMITTED = 'committed', 'Committed'
+
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.PROTECT,
+        related_name='database_mutation_receipts',
+    )
+    thread_id = models.CharField(max_length=255)
+    execution_id = models.CharField(max_length=255)
+    task_id = models.CharField(max_length=80)
+    capability = models.CharField(max_length=80)
+    operation_key = models.CharField(max_length=64)
+    canonical_payload = models.JSONField()
+    result_payload = models.JSONField(null=True, blank=True)
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'database_mutation_receipts'
+        constraints = [
+            models.UniqueConstraint(
+                fields=('company', 'operation_key'),
+                name='unique_company_database_mutation_operation',
+            )
+        ]
+
 
 class WorkspaceConversation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)

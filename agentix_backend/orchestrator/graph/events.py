@@ -5,6 +5,8 @@ from re import fullmatch
 from langgraph.types import Command
 
 from .console_contract import safe_task_error
+from orchestrator.core.database_capabilities import DATABASE_ADAPTER_CAPABILITIES
+from orchestrator.core.matching_capabilities import MATCHING_CAPABILITIES
 
 
 def workspace_result(result):
@@ -17,10 +19,21 @@ def workspace_result(result):
         if not project:
             return {}
         return {'project_id': project['id'], **{key: project[key] for key in ('status', 'deadline') if key in project}}
+    if result.capability in DATABASE_ADAPTER_CAPABILITIES:
+        return output
     if result.capability == 'matching.rank':
         ranking = output.get('structured_output', {})
         return {'candidates': [{key: candidate[key] for key in ('employee_id', 'rank', 'model_score')
                                 if key in candidate} for candidate in ranking.get('candidates', [])[:5]]}
+    if result.capability in MATCHING_CAPABILITIES:
+        return {
+            key: output[key] for key in (
+                'project_id', 'recommendation_ids', 'saved_count', 'recommendations',
+                'recommendation', 'project_member_id', 'recommendation_id',
+                'employee_id', 'ai_agent_id', 'role', 'member_type', 'status',
+                'removed', 'total', 'offset', 'limit',
+            ) if key in output
+        }
     if result.capability == 'research.search':
         sources = output.get('sources', [])
         cited = {url for finding in (output.get('summary') or {}).get('findings', [])

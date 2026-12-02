@@ -109,14 +109,14 @@ and current membership before accessing a separate verified checkpoint
 namespace. Caller identity stays out of task inputs, model prompts, and
 checkpoint state. Registration alone grants no access.
 
-Database operations are limited to `list_employees`, `get_employee`,
-`list_projects`, `get_project`, and `matching_context`. Fixed ORM queries
-scope employees through departments and projects through their company.
-Nested skill and requirement queries are scoped independently. The database
-worker rechecks active membership with thread-sensitive `sync_to_async`.
-Foreign and missing IDs share one `not_found` outcome. Employee names and
-contact fields are excluded. Numeric precision fields serialize as decimal
-strings and deadlines as ISO dates.
+The original read-only Database Agent surface includes `list_employees`,
+`get_employee`, `list_projects`, `get_project`, and `matching_context`.
+Fixed ORM queries scope employees through departments and projects through
+their company. Nested skill and requirement queries are scoped independently.
+The database worker rechecks active membership with thread-sensitive
+`sync_to_async`. Foreign and missing IDs share one `not_found` outcome.
+Employee names and contact fields are excluded from matching context. Numeric
+precision fields serialize as decimal strings and deadlines as ISO dates.
 
 The Supervisor separately registers `database.create_project`. It accepts a
 strict Project Agent specification (or its validated structured-output
@@ -137,6 +137,35 @@ not a change to the approved business schema. Approval review identifies the
 fields that will be saved and specification sections that are not persisted.
 The complete specification remains in the workflow result.
 
+## Supervisor Database capabilities · Phase 01
+
+At the end of Phase 01, the Supervisor registry contained 44 capabilities.
+The Database
+Agent contributes 31 additional scoped adapters for project list/update/delete;
+employee CRUD; employee AI-profile CRUD; employee-skill assignment
+list/assign/update/remove; department CRUD; skill CRUD; and company AI-agent
+CRUD. The existing project retrieval and project-creation capabilities retain
+their established contracts. Every Database input and output contract is
+strict and rejects undeclared fields; page sizes are bounded to 25.
+
+The server supplies company scope from the authenticated user and current
+membership; callers and model inputs cannot select a company. Read operations
+require only the matching read permission and never pause for approval. The
+20 new Database mutations require the relevant workforce, project, or agent
+write permission, an authorized writer role, and a matching human approval.
+Membership and role are checked again at dispatch. Destructive approval
+reviews include affected relationships and are recomputed before execution,
+so a stale review cannot authorize a changed deletion.
+
+Each mutation stores a durable receipt keyed by company, thread, execution,
+task, and capability. Its canonical input and result are committed atomically
+with the business write. Identical retries return the saved result, while a
+reused operation identity with different input is rejected. Project deletion
+preserves the existing project-creation receipt by nulling its internal
+project reference. The new receipt table and this receipt relation are
+orchestration internals; the approved business schema is unchanged. No
+capability exposes unrestricted SQL execution.
+
 List inputs use an ascending primary-key cursor and a limit of 1–25 (10
 by default). Nested collections are capped at 25 per parent and requirement
 text at 1,000 characters per field, with explicit truncation flags. Matching
@@ -146,26 +175,37 @@ and handle missing profiles and values. Requirement skills and roles are
 stored text and are returned as such. The payload is a data projection, not
 a model feature vector or a point-in-time snapshot of the entire company.
 
-Register `register_matching_agent(registry)` alongside the Database Agent
-and use `matching_context_for_user` to derive the company-member allowlist.
-`employee_matching.rank_candidates` accepts a project ID and `top_k` (1–25).
-It requires one direct `database.matching_context` prerequisite for that
-project, starting at the first page with limit 25. The scheduler supplies
-the producer identity separately from result JSON. The handler revalidates
-the envelope, live membership, and current company ownership of the
-project and employee IDs before scoring. Task inputs cannot provide people
-or model features.
+The current `matching.rank` adapter accepts an authorized saved project ID and
+matching filters, then reads same-company project requirements and employees
+through the authenticated database context. Candidate IDs and model features
+cannot be supplied by the planner. The existing engine applies eligibility,
+extracts its 16 features, and uses the preserved preprocessor and XGBoost
+artifacts. Results contain eligible employee IDs, rank, skill metrics, and
+scores derived from synthetic training labels. Scores remain exploratory
+decision support and have no established real-world calibration.
 
-Pages with a leading or trailing cursor, truncated requirements, or truncated
-skills return `truncated` with no scores. There is no multi-page ranking yet.
-Missing or invalid project requirements return `incomplete_data`. Missing
-employee data can leave an explicitly labeled evaluable subset. The existing
-engine applies eligibility, extracts all 16 features, and uses its cached
-preprocessor and XGBoost artifacts off the event loop. The cooperative
-timeout cannot forcibly stop native inference. The existing workload
-behavior applies. Results contain eligible employee IDs, rank, skill
-metrics, and a model score derived from synthetic labels. The score is exploratory
-decision support. It has no established real-world calibration.
+## Employee Matching capabilities · Phase 02
+
+The Supervisor adds five Matching capabilities. `matching.save_recommendations`
+accepts only a direct `structured_output` reference from a `matching.rank`
+prerequisite. It revalidates the ranking and current employee eligibility,
+then stores the genuine XGBoost scores, ranks, and deterministic explanations
+in the approved `recommendations` table after human approval. Planner-supplied
+scores and candidate lists are rejected.
+
+`matching.list_recommendations` provides company-scoped retrieval.
+`matching.update_recommendation_status` is approval-gated; only a saved
+recommendation with status `approved` may be assigned. Assignment is
+separately approval-gated, verifies project/company scope and current
+employee eligibility or active AI-agent metadata, and rejects an existing
+assignment. `matching.remove_project_member` is approval-gated and includes
+the target assignment in its review. Each mutation rechecks approval state
+and commits atomically with a durable idempotency receipt in the existing
+internal orchestration table.
+
+Project-member API create and update operations also reject duplicate
+candidates while holding a project-row lock. These safeguards add no business
+table, field, or constraint; the approved schema is unchanged.
 
 The Project Agent specification has an optional date-only `deadline` field.
 The Supervisor binds it only from a valid, explicitly user-supplied ISO date,

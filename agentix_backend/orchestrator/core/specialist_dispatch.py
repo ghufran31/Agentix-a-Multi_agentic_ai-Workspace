@@ -34,6 +34,17 @@ from .llm_factory import LLMProviderError
 from .permissions import database_context
 from .plan_schemas import ExecutionError
 from .plan_validator import PlanValidationFailure, validate_plan
+from .database_capabilities import (
+    DATABASE_ADAPTER_CAPABILITIES,
+    DATABASE_MUTATION_CAPABILITIES,
+    database_approval_review,
+    execute_database_capability,
+)
+from .matching_capabilities import (
+    MATCHING_CAPABILITIES,
+    MATCHING_MUTATION_CAPABILITIES,
+    execute_matching_capability,
+)
 
 
 class DispatchFailure(Exception):
@@ -81,10 +92,13 @@ def real_capabilities(registry, context):
 
 def _read_context(context):
     user = get_user_model().objects.filter(pk=context.user_id, is_active=True).first()
+    has_write_grant = bool(context.permissions & frozenset({
+        'projects.write', 'workforce.write', 'agents.write',
+    }))
     return database_context(
         user,
         context.company_id,
-        read_only=not bool(context.permissions & frozenset({'projects.write'})),
+        read_only=not has_write_grant,
     )
 
 
@@ -248,6 +262,11 @@ def _create_project(inputs, context):
                         'duplicate_recovered': True,
                         'operation_key': operation_key,
                     }
+                if receipt.status == ProjectCreationReceipt.Status.COMMITTED:
+                    raise DispatchFailure(
+                        'idempotency_target_deleted',
+                        'The project created by this operation has since been deleted.',
+                    )
                 raise DispatchFailure(
                     'idempotency_pending',
                     'The original project creation is not yet committed.',
@@ -398,6 +417,30 @@ ADAPTERS = {
 }
 
 
+def _database_adapter(capability):
+    def run(inputs, context):
+        return execute_database_capability(capability, inputs, context)
+    return run
+
+
+def _matching_adapter(capability):
+    def run(inputs, context, approval=None):
+        return execute_matching_capability(
+            capability, inputs, context, approval=approval,
+        )
+    return run
+
+
+ADAPTERS.update({
+    capability: _database_adapter(capability)
+    for capability in DATABASE_ADAPTER_CAPABILITIES
+})
+ADAPTERS.update({
+    capability: _matching_adapter(capability)
+    for capability in MATCHING_CAPABILITIES
+})
+
+
 def ensure_real_adapters(registry):
     for capability, adapter in ADAPTERS.items():
         try:
@@ -429,10 +472,34 @@ def dispatch_real(registry, capability, inputs, context, *, approval=None):
                 'approval_required',
                 'The operation requires a matching authenticated approval.',
             )
+        if 'approvals.decide' not in context.permissions:
+            raise DispatchFailure(
+                'unauthorized',
+                'The authenticated user cannot approve this database operation.',
+            )
     close_old_connections()
     try:
         scope = _read_context(context)
-        adapter_context = context if capability in {'database.create_project', 'gmail.send'} else scope
+        if capability in DATABASE_MUTATION_CAPABILITIES:
+            current_review = database_approval_review(capability, inputs, context)
+            if approval.get('review') != current_review:
+                raise DispatchFailure(
+                    'approval_stale',
+                    'The database record or its related data changed after review.',
+                )
+        adapter_context = (
+            context
+            if capability in {'database.create_project', 'gmail.send'}
+            or capability in DATABASE_ADAPTER_CAPABILITIES
+            or capability in MATCHING_CAPABILITIES
+            else scope
+        )
+        if capability in MATCHING_CAPABILITIES:
+            return registered.real_adapter(
+                inputs,
+                adapter_context,
+                approval=approval if capability in MATCHING_MUTATION_CAPABILITIES else None,
+            )
         return registered.real_adapter(inputs, adapter_context)
     except GoogleError as exc:
         raise DispatchFailure(exc.code, 'The Google operation could not be completed.',

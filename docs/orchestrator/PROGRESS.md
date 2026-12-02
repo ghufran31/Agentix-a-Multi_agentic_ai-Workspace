@@ -1,6 +1,68 @@
 # Orchestrator progress
 
-## Current specialist-agent track · 2026-11-22
+## 2026-12-02 · Employee Matching capability expansion · Phase 02
+
+Added five Supervisor Matching capabilities: persist verified XGBoost employee
+rankings after human approval; retrieve saved recommendations; update status;
+assign approved employee or active AI-agent candidates; and remove project
+members after approval. Ranking persistence accepts only a direct
+`matching.rank.structured_output` dependency, copies the genuine score/rank
+and deterministic explanation, and validates current project/company scope
+and employee eligibility. Mutations use the existing internal receipt table,
+transactions, role checks, and approval review revalidation. Both Supervisor
+assignments and project-member API create/update reject duplicates.
+
+PostgreSQL verification passed 110 focused tests covering capability schemas,
+mocked approval/resume, the existing XGBoost inference artifacts, idempotent
+retry, status update, retrieval, employee and AI-agent assignment, member
+removal, duplicate prevention, company isolation, and related Supervisor and
+project regressions. No migration or business-schema change was required; no
+live provider request was made.
+
+## 2026-12-01 · Supervisor Database capability expansion · Phase 01
+
+Completed the Phase 01 Database capability expansion. Added 31 company-scoped
+CRUD/read adapters covering projects, employees, employee AI profiles,
+employee-skill assignments, departments, skills, and company AI-agent records.
+The registry now contains 44 capabilities. Mutations use strict contracts,
+writer-role and company checks, persistent human approval, destructive-change
+reviews, and transactional idempotency receipts. The approved business schema
+and existing project retrieval/creation contracts remain unchanged.
+
+Verification: the focused capability module passed all 11 tests. The combined
+capability, real-dispatch, Supervisor-planner, and persistent-Supervisor suite
+passed 62 tests with one environment-dependent skip. Django checks and the
+orchestrator migration drift check passed. One synthetic live Supervisor read
+used one Groq request (2,054 input and 305 output tokens) and returned the
+company-scoped department successfully in 2.894 seconds.
+
+Count reconciliation: the committed registry baseline contains 13
+capabilities, including two existing Database operations. Adding 31 new
+Database capabilities gives 44 total. The previously reported 10 does not
+match that registry baseline; if it referred to the same total, it was an
+undercount (10 + 31 would be 41).
+
+Initial tests used isolated in-memory SQLite because PostgreSQL was unavailable.
+After the owner started PostgreSQL, migrations 0004 and 0005 were applied as
+prerequisites, followed by 0006, to the local `Agentix` database. All three
+migrations and the receipt/checkpoint tables were verified.
+
+The focused PostgreSQL run passed all 16 tests across
+`test_database_capabilities` and `test_workspace_approvals`, including
+checkpoint resume, approval, rejection, stale-review, mutation, and
+idempotency coverage. The unique disposable PostgreSQL test database was
+destroyed after the run. A preceding wider 80-test attempt exposed a
+`TestCase` connection-lifecycle incompatibility with PostgreSQL; the
+capability fixture now uses `TransactionTestCase`, and the focused rerun
+passed. The wider suite was rerun after this fix and passed 68 tests with one
+environment-dependent skip. Workspace event notification warnings were
+emitted, but events remained replayable and tests passed. No new LLM calls,
+push, or deployment were performed.
+
+## Historical specialist-agent track · 2026-11-22
+
+This dated snapshot predates the Supervisor capability expansions recorded
+above and is retained for historical context.
 
 - Completed before this phase: 1/10 — Database Agent.
 - Currently building: 2/10 — Project Planning Agent.
