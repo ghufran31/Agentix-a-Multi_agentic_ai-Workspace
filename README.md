@@ -23,6 +23,9 @@ workspace. Development is being delivered one app at a time.
 - Supervisor Matching capabilities for saved recommendation retrieval and
   status changes, approved employee/AI-agent project assignment, and approved
   project-member removal.
+- Supervisor Project capabilities for paginated requirement and team
+  retrieval, approved requirement changes, and non-persistent analysis of
+  existing projects with a proposed updated plan.
 - PostgreSQL configuration through environment variables.
 - Refresh-token rotation and blacklist support.
 - Django Admin management for the built-in User and Group models and all
@@ -112,8 +115,11 @@ artifacts in `agentix_backend/orchestrator/ml_engine/`, four LangChain
 specialists, and the LangGraph Supervisor. Its approved project workflow can
 plan a project, pause for authenticated human approval, save supported project
 and requirement fields with durable idempotency, and dispatch employee
-matching. Project requirements, roles, and skills are stored in the approved
-text fields; no normalized project-role or project-skill business tables are
+matching. The Project Agent can also analyze a company-scoped saved project,
+propose a plan update without persisting it, retrieve project requirements and
+team assignments, and add, update, or delete requirements after approval.
+Project requirements, roles, and skills are stored in the approved text
+fields; no normalized project-role or project-skill business tables are
 added. An explicitly supplied `YYYY-MM-DD` deadline flows through planning,
 the Project Agent specification, validation, and `Project.deadline`. If a
 new project is to be matched but no valid deadline was supplied, the

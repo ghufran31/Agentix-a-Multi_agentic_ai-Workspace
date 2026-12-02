@@ -7,6 +7,10 @@ from orchestrator.core.database_capabilities import (
     DATABASE_MUTATION_CAPABILITIES,
 )
 from orchestrator.core.matching_capabilities import MATCHING_MUTATION_CAPABILITIES
+from orchestrator.core.project_capabilities import (
+    PROJECT_MUTATION_CAPABILITIES,
+    PROJECT_READ_CAPABILITIES,
+)
 
 
 PROJECT_STAGES = {'tool_planning', 'structured_synthesis', 'output_validation'}
@@ -95,6 +99,17 @@ def _output(result):
         return {key: data[key] for key in ('project_id', 'project_member_id', 'removed')}
     if result.capability == 'project.plan':
         return {'specification': data['structured_output']['specification']}
+    if result.capability in PROJECT_READ_CAPABILITIES:
+        if result.capability == 'project.analyze_existing':
+            return {
+                'project': data['project'],
+                'current_requirement_count': data['current_requirement_count'],
+                'answer': data['answer'],
+                'proposal': data['proposal'],
+            }
+        return data
+    if result.capability in PROJECT_MUTATION_CAPABILITIES:
+        return data
     if result.capability.startswith('gmail.'):
         return data
     if result.capability == 'rag.answer':
@@ -169,6 +184,9 @@ def _approval(record):
         safe['summary'] = record['summary']
         safe['review'] = record.get('review', {})
     if record['capability'] in MATCHING_MUTATION_CAPABILITIES:
+        safe['summary'] = record['summary']
+        safe['review'] = record.get('review', {})
+    if record['capability'] in PROJECT_MUTATION_CAPABILITIES:
         safe['summary'] = record['summary']
         safe['review'] = record.get('review', {})
     return safe

@@ -37,6 +37,13 @@ PROJECT_ID_CAPABILITIES = {
     'matching.update_recommendation_status',
     'matching.assign_project_member',
     'matching.remove_project_member',
+    'project.list_requirements',
+    'project.get_requirement',
+    'project.list_team_members',
+    'project.analyze_existing',
+    'project.create_requirement',
+    'project.update_requirement',
+    'project.delete_requirement',
 }
 EXPLICIT_DEADLINE = re.compile(
     r'\b(?:deadline|due\s+date|due\s+by)\s*(?:(?:is|of)\s+|:\s*)?'

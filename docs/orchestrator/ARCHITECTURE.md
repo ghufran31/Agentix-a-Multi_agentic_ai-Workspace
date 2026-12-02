@@ -207,6 +207,34 @@ Project-member API create and update operations also reject duplicate
 candidates while holding a project-row lock. These safeguards add no business
 table, field, or constraint; the approved schema is unchanged.
 
+## Project Agent capability expansion · Phase 03
+
+The complete Supervisor registry contains 56 capabilities: the 44-capability
+Phase 01 baseline, five Phase 02 Matching additions, and seven Phase 03 Project
+additions.
+
+The Project Agent now offers company-scoped paginated reads for project
+requirements and team assignments, plus requirement detail lookup.
+Requirement create, update, and delete operations require a writer role,
+human approval, and `projects.write`; stale reviews are rejected before the
+transaction commits. Each write and its internal `DatabaseMutationReceipt`
+are atomic, identical retries recover the original result, conflicting
+replays fail, and deleted requirements remain idempotently recoverable.
+
+Requirement inputs support the approved `required_skills`, `required_roles`,
+`priority`, and `deadline` fields. The skill and role fields remain text,
+priority stays an open string, and deadlines are validated calendar dates.
+Project-level priority and deadline changes reuse the existing
+`database.update_project` capability. Team retrieval includes company-scoped
+employee or AI-agent identity and assignment details.
+
+`project.analyze_existing` reads one authorized project and all its
+requirements, bounds the serialized context, and asks the Project Agent for a
+typed proposed plan. Oversized snapshots fail explicitly instead of being
+silently truncated. Analysis is read-only; any application of the proposal
+must use the existing approval-gated project and requirement mutations. No
+business models or migrations were added.
+
 The Project Agent specification has an optional date-only `deadline` field.
 The Supervisor binds it only from a valid, explicitly user-supplied ISO date,
 passes that date through Project planning and the validated create input, and

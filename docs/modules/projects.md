@@ -73,6 +73,30 @@ Project status, priority, requirement priority, member type, member role,
 and member status are strings rather than enumerations in the approved DBML;
 the API does not invent choices for them.
 
+## Supervisor Project capabilities
+
+The Supervisor adds company-scoped `project.list_requirements`,
+`project.get_requirement`, and `project.list_team_members` reads. Collections
+are paginated to at most 25 records per call. Requirement outputs strictly
+bound requirement text to 10,000 characters and skills/roles text to 5,000
+characters; oversized stored values fail validation rather than being
+silently truncated. Team results include assignment IDs, employee or AI-agent
+identity, role, member type, status, and assignment time.
+
+`project.create_requirement`, `project.update_requirement`, and
+`project.delete_requirement` require an owner/admin/manager role and human
+approval. Writes are transactional, use the internal durable mutation receipt
+for idempotent retries, and revalidate the reviewed fields before committing.
+Required skills and roles remain text, while priority and deadline use the
+approved requirement columns. Project-level priority and deadline changes
+reuse the existing approval-gated `database.update_project` capability.
+
+`project.analyze_existing` supplies the Project Agent with a bounded snapshot
+of one company-scoped project and its requirements, then returns a proposed
+updated plan without writing project data. The proposal must be separately
+applied through the approved project or requirement mutation capabilities.
+No business-schema changes are introduced.
+
 ## Migration and tests
 
 The initial migration is

@@ -24,6 +24,10 @@ from .core.database_capabilities import (
 )
 from .core.llm_factory import PROVIDER_KEYS
 from .core.permissions import WRITER_ROLES
+from .core.project_capabilities import (
+    PROJECT_MUTATION_CAPABILITIES as PROJECT_AGENT_MUTATION_CAPABILITIES,
+    PROJECT_READ_CAPABILITIES as PROJECT_AGENT_READ_CAPABILITIES,
+)
 from .graph.checkpoints import open_postgres_checkpoints
 from .graph.approvals import ApprovalRequest
 from .graph.conversations import SupervisorConversations
@@ -36,6 +40,7 @@ READ_CAPABILITIES = frozenset(
     PROJECT_READ_CAPABILITIES
     | WORKFORCE_READ_CAPABILITIES
     | AGENT_READ_CAPABILITIES
+    | PROJECT_AGENT_READ_CAPABILITIES
     | {'project.plan', 'matching.rank', 'research.search', 'rag.answer'}
 )
 READ_PERMISSIONS = frozenset({
@@ -45,6 +50,7 @@ WRITE_CAPABILITIES = frozenset(
     {'database.create_project'}
     | WORKFORCE_WRITE_CAPABILITIES
     | PROJECT_WRITE_CAPABILITIES
+    | PROJECT_AGENT_MUTATION_CAPABILITIES
     | AGENT_WRITE_CAPABILITIES
 )
 WRITE_PERMISSIONS = frozenset({
@@ -212,6 +218,25 @@ def completed_finding(task):
         name = short_finding((output.get('structured_output', {}).get('specification') or {}).get('name'))
         subject = f' for {name}' if name else ''
         return f"Prepared a project specification{subject} with {result['milestone_count']} milestones."
+    if task.capability == 'project.analyze_existing':
+        name = short_finding(output.get('project', {}).get('name'))
+        subject = f' for {name}' if name else ''
+        proposal = output.get('proposal', {})
+        if proposal.get('outcome') == 'specification':
+            return f'Prepared an updated project plan{subject}; no project data was changed.'
+        return f'Project analysis{subject} needs clarification; no project data was changed.'
+    if task.capability == 'project.list_requirements':
+        return f"Retrieved {len(result.get('requirements', []))} of {result.get('total', 0)} project requirements."
+    if task.capability == 'project.get_requirement':
+        return f"Retrieved project requirement #{result['requirement']['id']}."
+    if task.capability == 'project.list_team_members':
+        return f"Retrieved {len(result.get('members', []))} of {result.get('total', 0)} project team assignments."
+    if task.capability == 'project.create_requirement':
+        return f"Project requirement #{result['requirement']['id']} was created."
+    if task.capability == 'project.update_requirement':
+        return f"Project requirement #{result['requirement']['id']} was updated."
+    if task.capability == 'project.delete_requirement':
+        return f"Project requirement #{result['requirement_id']} was deleted."
     if task.capability == 'matching.rank':
         ranking = output.get('structured_output', {})
         ranked = ranking.get('candidates', [])

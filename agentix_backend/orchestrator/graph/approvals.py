@@ -16,6 +16,10 @@ from orchestrator.core.matching_capabilities import (
     MATCHING_MUTATION_CAPABILITIES,
     matching_approval_review,
 )
+from orchestrator.core.project_capabilities import (
+    PROJECT_MUTATION_CAPABILITIES,
+    project_approval_review,
+)
 
 
 class ApprovalRequest(Contract):
@@ -105,6 +109,14 @@ def new_request(state, context, task, inputs, ttl):
             f'Confirm destructive operation: {operation}.'
             if review['confirmation_required']
             else f'Review matching change: {operation}.'
+        )
+    if task.capability in PROJECT_MUTATION_CAPABILITIES:
+        review = project_approval_review(task.capability, inputs, context)
+        operation = review.get('operation', 'project change')
+        summary = (
+            f'Confirm destructive operation: {operation}.'
+            if review['confirmation_required']
+            else f'Review project change: {operation}.'
         )
     return ApprovalRequest(
         approval_id=uuid4().hex, thread_id=state['thread_id'], execution_id=state['execution_id'],

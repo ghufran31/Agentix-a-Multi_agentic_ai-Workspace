@@ -66,6 +66,20 @@ from orchestrator.agents.matching.capability_schemas import (
     UpdateRecommendationStatusOutput,
 )
 from orchestrator.agents.matching.schemas import MatchingAgentResult, MatchingRequest
+from orchestrator.agents.project.capability_schemas import (
+    ProjectAnalysisOutput,
+    ProjectAnalyzeInput,
+    ProjectTeamInput,
+    ProjectTeamOutput,
+    RequirementCreateInput,
+    RequirementDeleteOutput,
+    RequirementGetInput,
+    RequirementGetOutput,
+    RequirementListInput,
+    RequirementListOutput,
+    RequirementMutationOutput,
+    RequirementUpdateInput,
+)
 from orchestrator.agents.project.schemas import (
     ProjectAgentOutput,
     ProjectAgentResult,
@@ -271,8 +285,28 @@ def specialist_registry(mock_executors: Mapping[str, MockExecutor] | None = None
             Capability('database.delete_ai_agent', AIAgentGetInput, AIAgentDeleteOutput,
                        frozenset({'agents.write', 'approvals.decide'}), approval_required=True),
         )),
-        Agent('project', 'Project Planning', 'Structured proposals and clarification', (
+        Agent('project', 'Project Planning', 'Project analysis, plans, requirements, and team details', (
             Capability('project.plan', PlanningInput, ProjectAgentResult),
+            Capability('project.list_requirements', RequirementListInput,
+                       RequirementListOutput, frozenset({'projects.read'})),
+            Capability('project.get_requirement', RequirementGetInput,
+                       RequirementGetOutput, frozenset({'projects.read'})),
+            Capability('project.list_team_members', ProjectTeamInput,
+                       ProjectTeamOutput, frozenset({'projects.read'})),
+            Capability('project.analyze_existing', ProjectAnalyzeInput,
+                       ProjectAnalysisOutput, frozenset({'projects.read'})),
+            Capability('project.create_requirement', RequirementCreateInput,
+                       RequirementMutationOutput,
+                       frozenset({'projects.write', 'approvals.decide'}),
+                       approval_required=True),
+            Capability('project.update_requirement', RequirementUpdateInput,
+                       RequirementMutationOutput,
+                       frozenset({'projects.write', 'approvals.decide'}),
+                       approval_required=True),
+            Capability('project.delete_requirement', RequirementGetInput,
+                       RequirementDeleteOutput,
+                       frozenset({'projects.write', 'approvals.decide'}),
+                       approval_required=True),
         )),
         Agent('matching', 'Employee Matching', 'Saved-project employee ranking', (
             Capability('matching.rank', MatchingRequest, MatchingAgentResult,

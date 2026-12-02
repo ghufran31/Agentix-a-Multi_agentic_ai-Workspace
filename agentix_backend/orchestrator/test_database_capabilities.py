@@ -42,7 +42,7 @@ class DatabaseCapabilityRegistryTests(SimpleTestCase):
     def test_registered_catalog_has_strict_schemas_and_approval_gates(self):
         registry = specialist_registry()
 
-        self.assertEqual(len(registry._capabilities), 49)
+        self.assertEqual(len(registry._capabilities), 56)
         self.assertEqual(len(DATABASE_ADAPTER_CAPABILITIES), 31)
         self.assertEqual(len(DATABASE_MUTATION_CAPABILITIES), 20)
         for name, capability in registry._capabilities.items():

@@ -1,5 +1,36 @@
 # Development log
 
+## 2026-12-02 — Project Agent capability expansion · Phase 03
+
+Registered seven Project capabilities for company-scoped requirement
+retrieval, team-assignment details, existing-project analysis, and
+approval-gated requirement create/update/delete. Added strict contracts,
+bounded project snapshots, role and membership checks, stale approval review,
+transactional idempotency receipts, and Supervisor/Workspace result and grant
+projections. Requirement skills and roles remain approved-schema text fields;
+read outputs also enforce field length bounds instead of truncating stored
+values. No business models or migrations changed. The complete Supervisor
+registry contains 56 capabilities, including all five Phase 02 Matching additions.
+
+- `manage.py test orchestrator.test_project_capabilities
+  orchestrator.test_workspace_runs orchestrator.test_supervisor_console
+  --keepdb`: 24 tests run, 15 passed and 9 skipped.
+- After tightening strict Project capability response bounds, the focused
+  PostgreSQL test run passed all 7 Project capability tests.
+- Focused Project and Phase 01/02 registry rerun: 11 tests passed, including
+  the updated registry-count assertions and mocked approval/resume workflow.
+- A broader 116-test regression run initially had two failures because the
+  Phase 01/02 registry tests still expected 49 capabilities; those assertions
+  now expect 56 and the focused rerun passed. The first workflow test also
+  exposed an adapter approval-argument mismatch, fixed before the passing
+  workflow rerun.
+- The initial PostgreSQL test invocation could not create `test_Agentix`
+  because it already existed; subsequent runs used `--keepdb` and preserved
+  that database. `manage.py check`, `makemigrations --check --dry-run`, and
+  `git diff --check` passed.
+- All provider responses were mocked. No live LLM request, business-schema
+  migration, push, or deployment occurred.
+
 ## 2026-12-01 — Manual Workspace AI Agent Management
 
 Added a separate `/ai-agents` management route and sidebar entry while

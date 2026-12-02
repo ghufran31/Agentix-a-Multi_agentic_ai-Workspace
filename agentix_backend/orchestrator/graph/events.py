@@ -7,6 +7,7 @@ from langgraph.types import Command
 from .console_contract import safe_task_error
 from orchestrator.core.database_capabilities import DATABASE_ADAPTER_CAPABILITIES
 from orchestrator.core.matching_capabilities import MATCHING_CAPABILITIES
+from orchestrator.core.project_capabilities import PROJECT_CAPABILITIES
 
 
 def workspace_result(result):
@@ -34,6 +35,8 @@ def workspace_result(result):
                 'removed', 'total', 'offset', 'limit',
             ) if key in output
         }
+    if result.capability in PROJECT_CAPABILITIES:
+        return output
     if result.capability == 'research.search':
         sources = output.get('sources', [])
         cited = {url for finding in (output.get('summary') or {}).get('findings', [])

@@ -18,6 +18,10 @@ from orchestrator.core.matching_capabilities import (
     MATCHING_MUTATION_CAPABILITIES,
     MATCHING_READ_CAPABILITIES,
 )
+from orchestrator.core.project_capabilities import (
+    PROJECT_MUTATION_CAPABILITIES as PROJECT_AGENT_MUTATION_CAPABILITIES,
+    PROJECT_READ_CAPABILITIES as PROJECT_AGENT_READ_CAPABILITIES,
+)
 from orchestrator.core.plan_schemas import Contract
 
 from integrations.google_oauth import configured as google_configured
@@ -95,7 +99,7 @@ def console_services(*, journal_only=False):
             'project.plan',
             'research.search',
             'rag.answer',
-        } | PROJECT_READ_CAPABILITIES | WORKFORCE_READ_CAPABILITIES | AGENT_READ_CAPABILITIES | MATCHING_READ_CAPABILITIES
+        } | PROJECT_READ_CAPABILITIES | PROJECT_AGENT_READ_CAPABILITIES | WORKFORCE_READ_CAPABILITIES | AGENT_READ_CAPABILITIES | MATCHING_READ_CAPABILITIES
         permissions = {'projects.read', 'workforce.read', 'agents.read', 'documents.read'}
         if google_configured():
             caps.update({'gmail.search', 'gmail.get_message', 'gmail.get_thread',
@@ -106,6 +110,7 @@ def console_services(*, journal_only=False):
                 {'database.create_project'}
                 | WORKFORCE_WRITE_CAPABILITIES
                 | PROJECT_WRITE_CAPABILITIES
+                | PROJECT_AGENT_MUTATION_CAPABILITIES
                 | AGENT_WRITE_CAPABILITIES
                 | MATCHING_MUTATION_CAPABILITIES
             )

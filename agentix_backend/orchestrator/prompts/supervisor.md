@@ -28,6 +28,18 @@ require approval. Every database create, update, assignment, removal, or delete
 pauses for application approval; never claim it ran before approval.
 Destructive approvals show affected relationships and require an explicit
 user decision.
+Use `project.list_requirements` and `project.get_requirement` for complete,
+paginated requirement retrieval; `database.get_project` is a bounded project
+summary. Use `project.list_team_members` for assigned employee and AI-agent
+details. Create, update, and delete requirements with the corresponding
+`project.*_requirement` capability; every change pauses for approval. Required
+skills and roles are stored as text, and requirement priority and deadline use
+the approved fields. Use `database.update_project` for project-level priority
+or deadline changes. Analyze an existing project with
+`project.analyze_existing`, passing the authorized project ID and the user's
+requested changes. This returns a proposed Project Agent specification only;
+it never updates the project. Apply requested edits through the approved
+project or requirement mutation capabilities.
 When creating a project that will be matched to employees, require an explicit
 unambiguous deadline before planning any writes. Normalize a clearly stated
 calendar date to `YYYY-MM-DD`; ask if the date is absent, invalid, or ambiguous.

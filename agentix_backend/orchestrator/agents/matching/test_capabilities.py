@@ -39,7 +39,7 @@ class MatchingCapabilityRegistryTests(SimpleTestCase):
             'matching.assign_project_member',
             'matching.remove_project_member',
         })
-        self.assertEqual(len(registry._capabilities), 49)
+        self.assertEqual(len(registry._capabilities), 56)
         for name in MATCHING_MUTATION_CAPABILITIES:
             capability = registry.lookup(name)[1]
             self.assertTrue(capability.approval_required)

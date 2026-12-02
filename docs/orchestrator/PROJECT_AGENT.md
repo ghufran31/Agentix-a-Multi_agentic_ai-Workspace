@@ -9,7 +9,13 @@ clarification questions, or an unsupported-operation result. It does not save
 projects, call the Database Agent, perform employee matching, invoke
 `ml_engine`, or coordinate other agents.
 
-The future Supervisor can serialize `ProjectAgentOutput` without losing
+The Supervisor separately exposes company-scoped Project capabilities. It can
+retrieve requirements and team assignments, propose a plan update using a
+bounded snapshot of an existing project, and persist requirement changes only
+after authenticated human approval. The standalone Project Agent itself
+remains non-persistent and receives no project-management tools.
+
+The Supervisor can serialize `ProjectAgentOutput` without losing
 features, functional and nonfunctional requirements, technology decisions,
 roles, skills, milestones, constraints, assumptions, missing information, or
 limitations.
@@ -74,12 +80,27 @@ The two arguments must be supplied together.
 
 - Conversation continuity is supplied through prior user and assistant turns;
   the standalone command keeps it in process and `:reset` clears it.
-- No project ID can be returned because this agent has no persistence tool.
+- The standalone agent cannot discover or return saved project IDs because it
+  has no project-management or persistence tools. Supervisor adapters supply
+  authorized project context separately.
 - Technology recommendations use supplied requirements and known tradeoffs;
   no live research capability is registered.
 - Delivery estimates are planning assumptions, not commitments.
 - Provider quotas and availability can prevent live requests even when local
   validation and mocked tests pass.
+
+## Supervisor Project capabilities · Phase 03
+
+The registry adds seven Project capabilities: paginated requirement list and
+detail reads; team-assignment retrieval; existing-project analysis and plan
+proposal; and approval-gated requirement create, update, and delete. Project
+priority and deadline updates reuse the existing Database capability. Skills
+and roles remain text values in the approved requirement fields.
+
+Requirement writes use the internal `DatabaseMutationReceipt` table and
+transactional, stale-review-checked execution. The schema remains unchanged.
+Together with the 44-capability Phase 01 baseline and five Phase 02 Matching
+additions, the complete Supervisor registry now contains 56 capabilities.
 
 ## Flutter console failure diagnosis
 

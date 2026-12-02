@@ -52,6 +52,24 @@ and verified persistence occurred only after approval. No business-schema
 change or migration was needed; no live LLM request, push, or deployment
 occurred.
 
+## Project Agent capability expansion · Phase 03
+
+Added seven Supervisor capabilities: paginated requirement listing and detail
+retrieval, project-team assignment retrieval, existing-project analysis with
+a typed proposed update, and approval-gated requirement creation, update, and
+deletion. Skill and role values remain in the approved text fields; priorities
+remain strings, and requirement deadlines are validated calendar dates.
+Project-level priority and deadline changes reuse the existing Database
+capability. Mutations enforce company isolation, writer roles, authenticated
+approval, stale-review checks, transactions, and durable idempotency using the
+existing internal receipt table. No business-schema changes or migrations
+were made.
+
+The Supervisor now registers 56 capabilities, counting the five Phase 02
+Matching additions. PostgreSQL capability and mocked Project Agent approval/
+resume verification results are recorded in the development log. No live
+provider request, push, or deployment occurred.
+
 ## Manual Workspace AI Agent Management
 
 Added a dedicated `/ai-agents` route and sidebar item for company-scoped
