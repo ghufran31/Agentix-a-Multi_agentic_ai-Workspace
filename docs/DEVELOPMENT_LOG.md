@@ -1,5 +1,20 @@
 # Development log
 
+## 2026-12-03 — Manual Workspace Projects redesign
+
+- Redesigned the project directory, detail page, and forms with local light
+  and dark styles. Added grid and list views, combined filters, sorting, and
+  status, priority, and deadline indicators.
+- Derived directory totals, active, completed, and overdue counts from the
+  selected company's API rows. Completed and cancelled projects do not count
+  as overdue.
+- Verified desktop light and dark themes and a 390 px layout in local Chrome
+  using synthetic API fixtures. Checked directory controls, owner and
+  read-only views, project creation and editing, requirement creation,
+  assignment form visibility, and the delete review.
+- All 47 frontend tests passed. Lint and the production build passed with
+  existing warnings outside the Projects section.
+
 ## 2026-12-03 — Rich matching results, follow-ups, and counts
 
 - Matching cards show real employee identity and profile fields from the

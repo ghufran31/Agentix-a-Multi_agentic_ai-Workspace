@@ -3,10 +3,35 @@ import { Link, useNavigate } from "react-router-dom"
 import { useActiveCompany } from "@/api/companies"
 import { useCreateProject, useProjects } from "@/api/projects"
 import { useCreateEntry } from "@/lib/useCreateEntry"
-import { WRITER_ROLES } from "@/lib/constants"
+import { PRIORITIES, PROJECT_STATUSES, WRITER_ROLES } from "@/lib/constants"
 import { toast } from "sonner"
-import { field, muted, primary, ProjectForm, QueryState, surface, title } from "./ProjectUi"
-import { displayDate, readable } from "./projectPresentation"
+import { ArrowUpRight, CalendarClock, CircleCheck, Folder, LayoutGrid, List, Plus, Search, Zap } from "lucide-react"
+import { field, muted, primary, ProjectBadge, ProjectDeadline, ProjectForm, QueryState, secondary, surface, title } from "./ProjectUi"
+import { filterProjects, projectOptions, projectStats, readable } from "./projectPresentation"
+
+const initialFilters = { search: "", status: "", priority: "", sort: "recent" }
+const statFields = [
+  ["total", "Total projects", Folder], ["active", "Active", Zap],
+  ["completed", "Completed", CircleCheck], ["overdue", "Overdue", CalendarClock],
+]
+
+function ProjectCard({ project }) {
+  return <li>
+    <Link className="pj-card" to={`/projects/${project.id}`}>
+      <span className="pj-card-icon"><Folder size={19} aria-hidden="true" /></span>
+      <div className="pj-card-copy">
+        <h3>{project.name}</h3>
+        {project.description && <p>{project.description}</p>}
+      </div>
+      <ArrowUpRight className="pj-card-arrow" size={17} aria-hidden="true" />
+      <div className="pj-card-badges">
+        <ProjectBadge value={project.status} />
+        <ProjectBadge value={project.priority} kind="priority" />
+      </div>
+      <ProjectDeadline value={project.deadline} status={project.status} />
+    </Link>
+  </li>
+}
 
 function CompanyProjects({ company, membership, membershipQuery }) {
   const query = useProjects()
@@ -15,13 +40,14 @@ function CompanyProjects({ company, membership, membershipQuery }) {
   const [manualAdding, setAdding] = useState(false)
   const entry = useCreateEntry(company.id)
   const adding = manualAdding || entry.requested
-  const [search, setSearch] = useState("")
+  const [filters, setFilters] = useState(initialFilters)
+  const [view, setView] = useState("grid")
   const canWrite = membershipQuery.isSuccess && WRITER_ROLES.includes(membership?.role)
   const projects = (query.data ?? []).filter((project) => project.company === company.id)
-  const keyword = search.trim().toLowerCase()
-  const visible = projects.filter((project) =>
-    [project.name, project.description, readable(project.status)].some((value) =>
-      value?.toLowerCase().includes(keyword)))
+  const visible = filterProjects(projects, filters)
+  const stats = projectStats(projects)
+  const change = key => ({ value: filters[key], onChange: event =>
+    setFilters(current => ({ ...current, [key]: event.target.value })) })
 
   async function add(payload) {
     const project = await create.mutateAsync(payload)
@@ -32,43 +58,57 @@ function CompanyProjects({ company, membership, membershipQuery }) {
   return (
     <div className="space-y-5">
       {membershipQuery.isError && <div className={surface}><QueryState query={membershipQuery} label="project permissions" /></div>}
+      {query.isSuccess && <dl className="pj-stats" aria-label="Project statistics">
+        {statFields.map(([key, label, Icon]) => <div key={key} data-stat={key}>
+          <dt><Icon size={15} aria-hidden="true" />{label}</dt><dd>{stats[key]}</dd>
+        </div>)}
+      </dl>}
       {adding && canWrite && <ProjectForm companyId={company.id} onCancel={() => { setAdding(false); entry.dismiss() }} onSave={add} />}
-      <section className={surface} aria-label="Project directory">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+      <section aria-label="Project directory">
+        <div className="pj-directory-heading">
           <div>
-            <h2 className="text-lg font-semibold">Project directory</h2>
-            <p className={muted}>{company.name}</p>
+            <h2 className="pj-section-title">Project directory</h2>
+            {query.isSuccess && <p className={muted} aria-live="polite">{visible.length} of {projects.length} projects</p>}
           </div>
-          {canWrite && !adding && <button type="button" className={primary} onClick={() => setAdding(true)}>New project</button>}
+          {canWrite && !adding && <button type="button" className={primary} onClick={() => setAdding(true)}>
+            <Plus size={16} aria-hidden="true" /> New project
+          </button>}
         </div>
         {query.isPending || query.isError ? (
           <div className="mt-5"><QueryState query={query} label="projects" /></div>
         ) : projects.length ? (
           <>
-            <label className="mt-4 block max-w-xs text-sm font-medium">
-              Search projects
-              <input type="search" className={field} value={search} onChange={(event) => setSearch(event.target.value)} />
-            </label>
+            <div className="pj-toolbar">
+              <label className="pj-search">
+                <span className="sr-only">Search projects</span><Search size={16} aria-hidden="true" />
+                <input type="search" placeholder="Search projects" {...change("search")} />
+              </label>
+              <div className="pj-filters">
+                <select aria-label="Filter by status" className={field} {...change("status")}>
+                  <option value="">All statuses</option>
+                  {projectOptions(projects, "status", PROJECT_STATUSES).map(value => <option key={value} value={value}>{readable(value)}</option>)}
+                </select>
+                <select aria-label="Filter by priority" className={field} {...change("priority")}>
+                  <option value="">All priorities</option>
+                  {projectOptions(projects, "priority", PRIORITIES).map(value => <option key={value} value={value}>{readable(value)}</option>)}
+                </select>
+                <select aria-label="Sort projects" className={field} {...change("sort")}>
+                  <option value="recent">Newest first</option><option value="deadline">Nearest deadline</option><option value="name">Name A–Z</option>
+                </select>
+              </div>
+              <div className="pj-segment" role="group" aria-label="Project view">
+                <button type="button" aria-label="Grid view" aria-pressed={view === "grid"} onClick={() => setView("grid")}><LayoutGrid size={17} /></button>
+                <button type="button" aria-label="List view" aria-pressed={view === "list"} onClick={() => setView("list")}><List size={18} /></button>
+              </div>
+            </div>
             {visible.length ? (
-              <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {visible.map((project) => (
-                  <li key={project.id}>
-                    <Link className="block h-full rounded-2xl border border-black/10 p-4 transition hover:bg-neutral-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-white/10 dark:hover:bg-white/5"
-                      to={`/projects/${project.id}`}>
-                      <h3 className="break-words font-semibold">{project.name}</h3>
-                      {project.description && <p className={`mt-1 line-clamp-2 ${muted}`}>{project.description}</p>}
-                      <dl className={`mt-4 grid gap-1 ${muted}`}>
-                        <div className="flex justify-between gap-2"><dt>Status</dt><dd className="capitalize">{readable(project.status)}</dd></div>
-                        <div className="flex justify-between gap-2"><dt>Priority</dt><dd className="capitalize">{readable(project.priority)}</dd></div>
-                        <div className="flex justify-between gap-2"><dt>Deadline</dt><dd>{displayDate(project.deadline)}</dd></div>
-                      </dl>
-                    </Link>
-                  </li>
-                ))}
+              <ul className="pj-directory" data-view={view}>
+                {visible.map(project => <ProjectCard key={project.id} project={project} />)}
               </ul>
-            ) : <p className={`mt-5 ${muted}`}>No projects match your search.</p>}
+            ) : <div className="pj-empty"><p>No projects match these filters.</p>
+              <button className={secondary} onClick={() => setFilters(initialFilters)}>Clear filters</button></div>}
           </>
-        ) : <p className={`mt-5 ${muted}`}>This company has no projects yet.</p>}
+        ) : <div className="pj-empty"><Folder size={24} aria-hidden="true" /><p>This company has no projects yet.</p></div>}
       </section>
     </div>
   )
@@ -77,13 +117,13 @@ function CompanyProjects({ company, membership, membershipQuery }) {
 export function ProjectsPage() {
   const active = useActiveCompany()
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+    <div className="pj-workspace">
+      <header className="pj-hero">
         <div>
           <h1 className={title}>Projects</h1>
-          <p className={`mt-2 ${muted}`}>Manage deadlines, requirements and team assignments.</p>
+          <p className={muted}>Track deadlines, shape requirements, and bring your team together.</p>
         </div>
-        {active.company && <label className="w-full max-w-xs text-sm font-medium">
+        {active.company && <label className="pj-company text-sm font-medium">
           Active company
           <select className={field} value={active.company.id}
             onChange={(event) => active.setActiveCompany(active.companies.find(({ id }) => String(id) === event.target.value))}>

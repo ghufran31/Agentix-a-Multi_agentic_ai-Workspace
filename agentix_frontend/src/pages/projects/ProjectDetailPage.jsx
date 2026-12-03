@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { toast } from "sonner"
+import { ArrowLeft, Bot, ClipboardList, Folder, Pencil, UserRound, Users } from "lucide-react"
 import { useCompany, useCompanyMembers } from "@/api/companies"
 import {
   useCreateProjectMember, useCreateRequirement, useDeleteProject,
@@ -13,10 +14,10 @@ import { useAuthStore } from "@/stores/authStore"
 import { PRIORITIES, PROJECT_MEMBER_STATUSES, WRITER_ROLES } from "@/lib/constants"
 import { formatName } from "@/lib/utils"
 import {
-  ActionForm, DeletePanel, field, muted, primary, ProjectForm,
+  ActionForm, DeletePanel, field, muted, primary, ProjectBadge, ProjectDeadline, ProjectForm,
   QueryState, secondary, surface, TextField, title,
 } from "./ProjectUi"
-import { displayDate, readable } from "./projectPresentation"
+import { displayDate } from "./projectPresentation"
 
 function RequirementForm({ requirement, onCancel, onSave }) {
   const [values, setValues] = useState({
@@ -85,21 +86,25 @@ function Requirements({ project, canWrite }) {
     <div className="space-y-4">
       <section className={surface} aria-label="Project requirements">
         <div className="flex flex-wrap justify-between gap-3">
-          <h2 className="text-xl font-semibold">Requirements</h2>
+          <h2 className="pj-section-title">Requirements {query.isSuccess && <span>{query.data.length}</span>}</h2>
           {canWrite && !editor && !deletion && <button type="button" className={primary}
             onClick={() => setEditor({ item: null })}>Add requirement</button>}
         </div>
         <div className="mt-4">
           {query.isError || query.isPending ? <QueryState query={query} label="requirements" /> :
             query.data.length ? (
-              <ul className="divide-y divide-black/5 dark:divide-white/10">
+              <ul className="pj-records">
                 {query.data.map((requirement) => (
-                  <li key={requirement.id} className="flex flex-wrap items-start justify-between gap-3 py-4">
-                    <div className="min-w-0 flex-1">
+                  <li key={requirement.id} className="pj-record">
+                    <span className="pj-record-icon"><ClipboardList size={17} aria-hidden="true" /></span>
+                    <div className="pj-record-copy">
                       <h3 className="whitespace-pre-wrap break-words font-medium">{requirement.requirement}</h3>
-                      <p className={`mt-1 capitalize ${muted}`}>{readable(requirement.priority)} priority · {displayDate(requirement.deadline)}</p>
-                      {requirement.required_skills && <p className={`mt-1 whitespace-pre-wrap break-words ${muted}`}>Skills: {requirement.required_skills}</p>}
-                      {requirement.required_roles && <p className={`mt-1 whitespace-pre-wrap break-words ${muted}`}>Roles: {requirement.required_roles}</p>}
+                      <div className="pj-record-meta"><ProjectBadge value={requirement.priority} kind="priority" />
+                        <ProjectDeadline value={requirement.deadline} status={project.status} /></div>
+                      {(requirement.required_skills || requirement.required_roles) && <dl className="pj-record-facts">
+                        {requirement.required_skills && <div><dt>Skills</dt><dd>{requirement.required_skills}</dd></div>}
+                        {requirement.required_roles && <div><dt>Roles</dt><dd>{requirement.required_roles}</dd></div>}
+                      </dl>}
                     </div>
                     {canWrite && !editor && !deletion && <RecordControls label={requirement.requirement}
                       edit={() => setEditor({ item: requirement })} remove={() => setDeletion(requirement)} />}
@@ -202,7 +207,7 @@ function Members({ project, canWrite }) {
     <div className="space-y-4">
       <section className={surface} aria-label="Project team">
         <div className="flex flex-wrap justify-between gap-3">
-          <h2 className="text-xl font-semibold">Team assignments</h2>
+          <h2 className="pj-section-title">Team assignments {query.isSuccess && <span>{query.data.length}</span>}</h2>
           {canWrite && !editor && !deletion && <button type="button" className={primary} disabled={!resourcesReady}
             onClick={() => setEditor({ item: null })}>Assign team member</button>}
         </div>
@@ -210,12 +215,14 @@ function Members({ project, canWrite }) {
           {failedResource && <QueryState query={failedResource} label="candidate details" />}
           {query.isError || query.isPending ? <QueryState query={query} label="team assignments" /> :
             query.data.length ? (
-              <ul className="divide-y divide-black/5 dark:divide-white/10">
+              <ul className="pj-records">
                 {query.data.map((member) => (
-                  <li key={member.id} className="flex flex-wrap justify-between gap-3 py-4">
-                    <div>
+                  <li key={member.id} className="pj-record">
+                    <span className="pj-record-icon">{member.ai_agent != null ? <Bot size={17} /> : <UserRound size={17} />}</span>
+                    <div className="pj-record-copy">
                       <h3 className="font-medium">{candidateName(member)}</h3>
-                      <p className={muted}>{member.role || "No role specified"} · {readable(member.status)}</p>
+                      <p className={muted}>{member.role || "No role specified"} · {member.ai_agent != null ? "AI agent" : "Employee"}</p>
+                      <div className="pj-record-meta"><ProjectBadge value={member.status} /></div>
                     </div>
                     {canWrite && !editor && !deletion && <div className="flex flex-wrap gap-2">
                       <button type="button" className={secondary} disabled={!resourcesReady} onClick={() => setEditor({ item: member })}>Edit assignment</button>
@@ -252,22 +259,23 @@ function ProjectDetail({ project }) {
   const [operation, setOperation] = useState(null)
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 pb-8">
-      <Link to="/projects" className={secondary}>Back to projects</Link>
-      <header className={surface}>
+    <div className="pj-workspace">
+      <Link to="/projects" className="pj-back"><ArrowLeft size={16} aria-hidden="true" /> Projects</Link>
+      <header className={`${surface} pj-detail-hero`}>
+        <span className="pj-card-icon"><Folder size={20} aria-hidden="true" /></span>
         <p className={muted}>{company.data?.name ?? "Project overview"}</p>
         <h1 className={`mt-2 break-words ${title}`}>{project.name}</h1>
         {project.description && <p className={`mt-3 whitespace-pre-wrap break-words ${muted}`}>{project.description}</p>}
-        <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-black/5 pt-4 text-sm dark:border-white/10 sm:grid-cols-4">
-          {[["Status", readable(project.status)], ["Priority", readable(project.priority)],
-            ["Start date", displayDate(project.start_date)], ["Deadline", displayDate(project.deadline)]].map(([label, value]) => (
-            <div key={label}><dt className={muted}>{label}</dt><dd className="mt-1 font-medium capitalize">{value}</dd></div>
-          ))}
+        <dl className="pj-detail-facts">
+          <div><dt>Status</dt><dd><ProjectBadge value={project.status} /></dd></div>
+          <div><dt>Priority</dt><dd><ProjectBadge value={project.priority} kind="priority" /></dd></div>
+          <div><dt>Start date</dt><dd>{displayDate(project.start_date)}</dd></div>
+          <div><dt>Deadline</dt><dd><ProjectDeadline value={project.deadline} status={project.status} /></dd></div>
         </dl>
         {membership.isError && <div className="mt-4"><QueryState query={membership} label="project permissions" /></div>}
         <div className="mt-5 flex flex-wrap gap-2">
           {canWrite && !operation && <>
-            <button type="button" className={primary} onClick={() => setOperation("edit")}>Edit project</button>
+            <button type="button" className={primary} onClick={() => setOperation("edit")}><Pencil size={14} /> Edit project</button>
             <button type="button" className={secondary} onClick={() => setOperation("delete")}>Delete project</button>
           </>}
           <Link className={secondary} to={`/recommendations?project=${project.id}`}>Employee recommendations</Link>
@@ -286,10 +294,11 @@ function ProjectDetail({ project }) {
           toast.success("Project deleted")
           navigate("/projects", { replace: true })
         }} />}
-      <nav aria-label="Project sections" className="flex flex-wrap gap-2">
-        {[["requirements", "Requirements"], ["members", "Team assignments"]].map(([id, label]) => (
-          <button type="button" key={id} aria-pressed={id === tab} className={id === tab ? primary : secondary}
-            onClick={() => setTab(id)}>{label}</button>
+      <nav aria-label="Project sections" className="pj-segment pj-section-nav">
+        {[["requirements", "Requirements", ClipboardList], ["members", "Team assignments", Users]].map(([id, label, Icon]) => (
+          <button type="button" key={id} aria-pressed={id === tab} onClick={() => setTab(id)}>
+            <Icon size={16} aria-hidden="true" /> {label}
+          </button>
         ))}
       </nav>
       {tab === "requirements" ? <Requirements project={project} canWrite={canWrite} /> : <Members project={project} canWrite={canWrite} />}
@@ -301,7 +310,7 @@ export function ProjectDetailPage() {
   const { id } = useParams()
   const query = useProject(id)
   if (query.isPending || query.isError) return (
-    <div className="mx-auto max-w-6xl space-y-4">
+    <div className="pj-workspace">
       <Link to="/projects" className={secondary}>Back to projects</Link>
       <div className={surface}><QueryState query={query} label="this project" /></div>
     </div>

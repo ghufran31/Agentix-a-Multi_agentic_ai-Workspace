@@ -1,6 +1,9 @@
 import { useId, useState } from "react"
 import { getApiErrorMessage } from "@/lib/apiError"
 import { PROJECT_STATUSES, PRIORITIES } from "@/lib/constants"
+import { CalendarDays } from "lucide-react"
+import { deadlineState, displayDate, readable } from "./projectPresentation"
+import "./projects.css"
 
 function requestError(error, fallback) {
   const response = error?.response
@@ -9,12 +12,29 @@ function requestError(error, fallback) {
   return getApiErrorMessage(error, fallback)
 }
 
-export const surface = "rounded-3xl border border-black/5 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-neutral-900 sm:p-7"
-export const primary = "inline-flex min-h-10 items-center justify-center rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50"
-export const secondary = "inline-flex min-h-10 items-center justify-center rounded-full border border-black/10 px-4 py-2 text-sm font-medium transition hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 dark:border-white/20 dark:hover:bg-white/10"
-export const field = "mt-1 w-full min-w-0 rounded-xl border border-black/10 bg-neutral-50 px-3 py-2.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-white/15 dark:bg-neutral-950"
-export const muted = "text-sm text-neutral-600 dark:text-neutral-400"
-export const title = "text-3xl font-semibold tracking-tight text-neutral-950 dark:text-white sm:text-4xl"
+export const surface = "pj-surface"
+export const primary = "pj-button pj-primary"
+export const secondary = "pj-button pj-secondary"
+export const field = "pj-field"
+export const muted = "pj-muted"
+export const title = "pj-title"
+
+export function ProjectBadge({ value, kind = "status" }) {
+  return <span className="pj-badge" data-kind={kind} data-value={value?.toLowerCase()}>
+    {kind === "status" && <span aria-hidden="true" />}
+    {readable(value)}{kind === "priority" && value ? " priority" : ""}
+  </span>
+}
+
+export function ProjectDeadline({ value, status }) {
+  const state = deadlineState(value, status)
+  return <span className="pj-deadline" data-state={state}>
+    <CalendarDays size={15} aria-hidden="true" />
+    {value ? <time dateTime={value}>{displayDate(value)}</time> : "No deadline"}
+    {state === "today" && <strong>Due today</strong>}
+    {state === "overdue" && <strong>Overdue</strong>}
+  </span>
+}
 
 export function TextField({ label, multiline = false, options, ...props }) {
   const id = useId()
@@ -55,12 +75,12 @@ export function ActionForm({ heading, onSave, onCancel, children, submitLabel })
     }
   }
   return (
-    <section className={surface} aria-label={heading}>
-      <h2 className="mb-5 text-lg font-semibold">{heading}</h2>
-      <form onSubmit={submit} className="space-y-4">
+    <section className={`${surface} pj-editor`} aria-label={heading}>
+      <h2 className="pj-section-title">{heading}</h2>
+      <form onSubmit={submit} className="space-y-5">
         <fieldset disabled={busy} className="space-y-4">{children}</fieldset>
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-        <div className="flex flex-wrap gap-2">
+        <div className="pj-form-actions">
           <button type="submit" className={primary} disabled={busy}>{busy ? "Saving…" : submitLabel}</button>
           <button type="button" className={secondary} onClick={onCancel} disabled={busy}>Cancel</button>
         </div>
@@ -101,8 +121,8 @@ export function ProjectForm({ project, companyId, onSave, onCancel }) {
   return (
     <ActionForm heading={project ? "Edit project" : "New project"} submitLabel={project ? "Save changes" : "Create project"}
       onSave={save} onCancel={onCancel}>
-      <TextField label="Project name" required maxLength={255} {...input("name")} />
-      <TextField label="Description" multiline {...input("description")} />
+      <TextField label="Project name" placeholder="e.g. Customer portal" required maxLength={255} {...input("name")} />
+      <TextField label="Description" multiline placeholder="Add project scope or objectives" {...input("description")} />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField label="Status" required maxLength={50} options={PROJECT_STATUSES} {...input("status")} />
         <TextField label="Priority" required maxLength={50} options={PRIORITIES} {...input("priority")} />
@@ -134,7 +154,7 @@ export function DeletePanel({ heading, description, action, onCancel, onDelete }
       <p className={`mt-1 ${muted}`}>{description}</p>
       {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" disabled={busy} className={`${primary} bg-red-700 hover:bg-red-800`} onClick={confirm}>
+        <button type="button" disabled={busy} className="pj-button pj-danger" onClick={confirm}>
           {busy ? "Deleting…" : action}
         </button>
         <button type="button" className={secondary} onClick={onCancel} disabled={busy}>Cancel</button>

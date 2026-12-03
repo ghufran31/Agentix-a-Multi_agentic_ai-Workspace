@@ -31,7 +31,11 @@ pages.
 
 ## Interface
 
-- Responsive light surfaces and keyboard-accessible project links.
+- Responsive light and dark card and list views with sortable, combined
+  search, status and priority controls.
+- Company-wide project totals and active, completed and overdue counts
+  calculated from API records before filtering.
+- Calendar-aware deadline indicators and separate requirements and team views.
 - Separate project, requirement and assignment forms with inline errors.
 - Loading and retry states for list and permission requests.
 - Review before deletion and notification after successful writes.
