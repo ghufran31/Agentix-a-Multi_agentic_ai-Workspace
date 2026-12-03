@@ -13,6 +13,7 @@ import { useUIStore } from "@/stores/uiStore"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/Dialog"
 import { WorkspaceMarkdown } from "./WorkspaceMarkdown"
+import { RichExecutionResults } from "./RichExecutionResult"
 import "./workspace.css"
 
 const prompts = [
@@ -160,7 +161,7 @@ function ChatMessage({ message, tasks, onCopy, demo }) {
         {!isUser && <div className="aw-message-author">Supervisor {demo && <span>Demo</span>}</div>}
         {isUser ? <p>{message.content}</p> : <WorkspaceMarkdown content={message.content} />}
         {!isUser && <>
-          <ExecutionSummary tasks={message.tasks ?? tasks} />
+          {demo ? <ExecutionSummary tasks={message.tasks ?? tasks} /> : <RichExecutionResults tasks={message.tasks} />}
           <IconButton label="Copy response" icon={Copy} onClick={() => onCopy(message.content)} />
         </>}
       </div>
@@ -168,7 +169,7 @@ function ChatMessage({ message, tasks, onCopy, demo }) {
   )
 }
 
-function SupervisorChat({ conversation, run, onSend, onStop, controls, demo }) {
+function SupervisorChat({ conversation, run, onSend, onStop, controls, demo, approvalReview }) {
   const [draft, setDraft] = useState("")
   const [copyStatus, setCopyStatus] = useState("")
   const messages = conversation?.messages ?? emptyMessages
@@ -230,6 +231,8 @@ function SupervisorChat({ conversation, run, onSend, onStop, controls, demo }) {
             cancelling: "Cancellation requested",
           })[run.status]
         }</p>}
+        {!demo && running && !run.response && <RichExecutionResults tasks={tasks} />}
+        {approvalReview}
       </div>
       <div className="aw-composer-area">
         {messages.length > 0 && <IconButton label="Scroll to latest message" icon={ArrowDown} onClick={scrollToEnd} />}
@@ -254,7 +257,7 @@ function SupervisorChat({ conversation, run, onSend, onStop, controls, demo }) {
 const constrainPanel = (value) => Math.min(52, Math.max(30, value))
 const wideLayout = "(min-width: 1180px)"
 
-export function Workspace({ office, activity, conversations = [], activeConversation, onSelectConversation, onNewConversation, onRenameConversation, onDeleteConversation, historyControls, onSend, onStop, onRestartDemo, run, demo, onModeChange, connectionLabel }) {
+export function Workspace({ office, activity, conversations = [], activeConversation, onSelectConversation, onNewConversation, onRenameConversation, onDeleteConversation, historyControls, onSend, onStop, onRestartDemo, run, demo, onModeChange, connectionLabel, approvalReview }) {
   const [filter, setFilter] = useState("")
   const [historyOpen, setHistoryOpen] = useState(() => typeof window !== "undefined" && window.matchMedia(wideLayout).matches)
   const [activityOpen, setActivityOpen] = useState(true)
@@ -318,7 +321,7 @@ export function Workspace({ office, activity, conversations = [], activeConversa
           <section className="aw-pane aw-chat" aria-labelledby="aw-chat-title">
             <header className="aw-pane-heading"><h2 id="aw-chat-title"><Sparkles size={17} /> Supervisor Chat</h2></header>
             {historyControls.error && <p className="aw-history-error" role="alert">{historyControls.error}</p>}
-            <SupervisorChat key={activeConversation?.id ?? "new"} conversation={activeConversation} run={run} onSend={onSend} onStop={onStop} controls={historyControls} demo={demo} />
+            <SupervisorChat key={activeConversation?.id ?? "new"} conversation={activeConversation} run={run} onSend={onSend} onStop={onStop} controls={historyControls} demo={demo} approvalReview={approvalReview} />
           </section>
         </main>
         {activityOpen && <div className="aw-splitter" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Resize office and activity" aria-controls="aw-right-panel" aria-valuemin={30} aria-valuemax={52} aria-valuenow={Math.round(panelWidth)} aria-valuetext={`${Math.round(panelWidth)} percent`} onPointerDown={(event) => {

@@ -23,14 +23,21 @@ function Timestamp({ label, value }) {
   return <span title={label}><time dateTime={value}>{time}</time></span>
 }
 
-function ApprovalCard({ approval, onApproval, demo, approvalBusy }) {
+function ReviewDetails({ value }) {
+  if (Array.isArray(value)) return <ul>{value.map((item, i) => <li key={i}><ReviewDetails value={item} /></li>)}</ul>
+  if (value && typeof value === "object") return <dl className="aw-result-facts">{Object.entries(value).map(([label, item]) =>
+    <div key={label}><dt>{label.replaceAll("_", " ")}</dt><dd><ReviewDetails value={item} /></dd></div>)}</dl>
+  return value == null ? "—" : String(value)
+}
+
+export function ApprovalCard({ approval, onApproval, demo, approvalBusy, showRaw = true }) {
   const pending = approval.status === "pending" || approval.status === "requested"
 
   return (
     <section className="aaw-approval" aria-label={demo ? "Simulated approval" : "Approval request"}>
       <header><ShieldCheck size={16} aria-hidden="true" /> {demo ? "Simulated approval" : "Approval request"}</header>
       <strong>{approval.title}</strong>
-      {approval.details != null && <pre>{showValue(approval.details)}</pre>}
+      {approval.details != null && (showRaw ? <pre>{showValue(approval.details)}</pre> : <ReviewDetails value={approval.details} />)}
       {pending ? (
         <div className="aaw-approval-actions">
           <button type="button" disabled={approvalBusy} onClick={() => onApproval(approval.id, "rejected")}><X size={14} /> Reject</button>

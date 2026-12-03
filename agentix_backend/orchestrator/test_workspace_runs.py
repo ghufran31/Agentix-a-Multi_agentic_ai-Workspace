@@ -14,9 +14,34 @@ from .core.matching_capabilities import (
     MATCHING_READ_CAPABILITIES,
 )
 from .core.plan_schemas import ExecutionError, ExecutionPlan, ExecutionSummary, PlannerDecision, TaskResult
+from .graph.events import workspace_presentation
 from .management.commands import run_workspace_worker
 from .models import WorkspaceConversation, WorkspaceRun
 from .workspace_runs import claim_next_run, execute_claimed_run, stream_summary, workspace_grants
+
+
+class WorkspacePresentationTests(SimpleTestCase):
+    def present(self, capability, output):
+        return workspace_presentation(TaskResult(task_id='fixture', agent=capability.split('.')[0],
+                                                 capability=capability, status='done', output=output))
+
+    def test_mail_cards_omit_bodies_and_mailbox_identifiers(self):
+        result = self.present('gmail.get_thread', {'messages': [{
+            'sender': 'Synthetic sender', 'subject': 'Meeting notes', 'body': 'Private content',
+            'thread_id': 'opaque', 'message_id': 'opaque',
+        }]})
+        self.assertEqual(result, {'messages': [{'sender': 'Synthetic sender', 'subject': 'Meeting notes'}]})
+
+    def test_ranked_skills_and_document_quotes_are_projected(self):
+        ranking = self.present('matching.rank', {'structured_output': {'candidates': [{
+            'employee_id': 4, 'rank': 1, 'model_score': 0.8, 'matched_skills': ['Python'],
+        }]}})
+        self.assertEqual(ranking['candidates'][0]['matched_skills'], ['Python'])
+        result = self.present('rag.answer', {'answer': 'Synthetic answer', 'citations': [{
+            'title': 'Handbook', 'page': 2, 'quote': 'Synthetic quote', 'document_id': 4,
+        }]})
+        self.assertEqual(result, {'answer': 'Synthetic answer',
+                                  'citations': [{'title': 'Handbook', 'page': 2, 'quote': 'Synthetic quote'}]})
 
 
 class WorkspaceWorkerCommandTests(SimpleTestCase):

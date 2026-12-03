@@ -4,7 +4,7 @@ import { api, tokenStorage } from "@/lib/axios"
 import { conversationPath, historyPage, mergeMessages } from "./conversationApi"
 import { useActiveCompany } from "@/api/companies"
 import { useAuthStore } from "@/stores/authStore"
-import { AgentActivity } from "@/components/activity/AgentActivity"
+import { AgentActivity, ApprovalCard } from "@/components/activity/AgentActivity"
 import { Workspace } from "./Workspace"
 import { agents, applyEvent, demoPrompt, initialRun } from "./execution.js"
 import { startMockRun } from "./mockAdapter.js"
@@ -71,7 +71,7 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
     ...selected,
     messages: mergeMessages(demo ? undefined : messages.data?.pages, demo ? pending[activeId] ?? []
       : run.response ? [{ client_id: run.messageId ?? `stream-${run.id}`, role: "assistant", content: run.response }] : []).map(
-      message => ({ ...message, tasks: summaries[message.id] }),
+      message => ({ ...message, tasks: summaries[message.id] ?? (message.id === `stream-${run.id}` ? run.tasks : undefined) }),
     ),
   }
 
@@ -209,6 +209,11 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
     unavailable: "Live updates unavailable for this conversation.", unauthorized: "Sign in again to receive live updates.",
   }
   const agentProps = { agents, run, selectedAgent, onSelectAgent: setSelectedAgent }
+  const approvalControls = {
+    approvalBusy: busy || !ready || (!demo && run.status !== "waiting"),
+    onApproval: (id, decision) => demo ? controller.current?.resolve(id, decision)
+      : control(decision === "approved" ? "approve" : "reject", id),
+  }
   return <Workspace
     demo={demo}
     onModeChange={onModeChange}
@@ -245,9 +250,9 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
     onRestartDemo={() => send(demoPrompt, true)}
     run={run}
     office={<OfficeBoundary><Suspense fallback={<p role="status">Loading the 3D office…</p>}><LivingOffice embedded demo={demo} {...agentProps} /></Suspense></OfficeBoundary>}
-    activity={<AgentActivity {...agentProps} demo={demo} approvalBusy={busy || !ready || (!demo && run.status !== "waiting")}
-      onApproval={(id, decision) => demo ? controller.current?.resolve(id, decision)
-        : control(decision === "approved" ? "approve" : "reject", id)} />}
+    approvalReview={!demo && run.approval?.status === "pending" &&
+      <ApprovalCard approval={run.approval} demo={false} showRaw={false} {...approvalControls} />}
+    activity={<AgentActivity {...agentProps} demo={demo} {...approvalControls} />}
   />
 }
 

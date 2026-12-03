@@ -373,10 +373,20 @@ def pause_for_approval(run, pending):
 
 
 def execute_claimed_run(run):
+    def public_presentation(value):
+        if isinstance(value, dict):
+            return {key: public_presentation(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [public_presentation(item) for item in value]
+        return public_text(value) if isinstance(value, str) else value
+
     def record(event):
         # Emit terminal state only after the transcript write is durable.
         if event['type'] not in {'execution_failed', 'execution_completed', 'approval_requested'}:
-            append_event(run, event['type'], task_id=event['task_id'], status=event['status'], **event['data'])
+            data = event['data']
+            if event['type'] == 'agent_result' and data.get('presentation'):
+                data = {**data, 'presentation': public_presentation(data['presentation'])}
+            append_event(run, event['type'], task_id=event['task_id'], status=event['status'], **data)
 
     try:
         state = execute_graph(run, record)

@@ -74,6 +74,54 @@ def workspace_tools(result):
     ))[:8]
 
 
+def workspace_presentation(result):
+    """Additional display fields from validated adapter outputs."""
+    output = result.output or {}
+    capability = result.capability
+    if capability == 'database.get_project':
+        records = output.get('execution_results') or []
+        project = records[0].get('data', {}).get('project') if records else None
+        return {'project': {key: project[key] for key in
+                            ('id', 'name', 'description', 'status', 'priority', 'start_date', 'deadline')
+                            if key in project}} if project else {}
+    if capability == 'database.create_project':
+        return {key: output[key] for key in ('name', 'deadline', 'requirements_created', 'duplicate_recovered')
+                if key in output}
+    if capability == 'matching.rank':
+        ranking = output.get('structured_output') or {}
+        fields = ('employee_id', 'employee_name', 'rank', 'model_score', 'matched_skills',
+                  'missing_skills', 'availability_status', 'explanation')
+        return {'candidates': [{key: row[key] for key in fields if key in row}
+                               for row in ranking.get('candidates', [])[:25]]}
+    if capability == 'project.plan':
+        return {'specification': (output.get('structured_output') or {}).get('specification')}
+    if capability == 'research.search':
+        summary = output.get('summary') or {}
+        return {'answer': summary.get('answer'), 'findings': [
+            finding['claim'] for finding in summary.get('findings', [])[:6]
+        ]}
+    if capability == 'rag.answer':
+        return {'answer': output.get('answer'), 'citations': [
+            {key: row[key] for key in ('title', 'page', 'quote') if key in row}
+            for row in output.get('citations', [])[:6]
+        ]}
+    if capability in {'gmail.get_thread', 'gmail.get_message'}:
+        # Keep message bodies, mailbox identifiers and attachments out of the journal.
+        messages = output.get('messages', []) if capability == 'gmail.get_thread' else [output]
+        return {'messages': [{key: row[key][:500] for key in ('subject', 'sender')
+                              if isinstance(row.get(key), str)} for row in messages[:5]]}
+    if capability == 'gmail.summarize':
+        # The current extractive summary contains verbatim mailbox text.
+        return {}
+    if capability == 'gmail.compose':
+        return {key: output[key] for key in ('subject', 'body') if key in output}
+    if capability == 'gmail.resolve_employees':
+        return {'address_count': len(output.get('addresses', []))}
+    if capability == 'gmail.send':
+        return {'delivered': bool(output.get('message_id')), 'duplicate_recovered': output.get('recovered', False)}
+    return {}
+
+
 def stream_execution(graph, data, config, context, execution_id, publish, *, workspace_details=False):
     def emit(event_type, status, task_id=None, **details):
         publish({
@@ -132,7 +180,8 @@ def stream_execution(graph, data, config, context, execution_id, publish, *, wor
                              **diagnostics)
                         if workspace_details and result.status == 'done':
                             emit('agent_result', 'done', result.task_id, capability=result.capability,
-                                 result=workspace_result(result), tools=workspace_tools(result))
+                                 result=workspace_result(result), presentation=workspace_presentation(result),
+                                 tools=workspace_tools(result))
         snapshot = graph.get_state(config)
         state = snapshot.values
         if not paused and not snapshot.next:

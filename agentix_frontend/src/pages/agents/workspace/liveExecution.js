@@ -21,7 +21,7 @@ export function applyLiveEvent(run, event) {
     case "planner_decision": return { ...run, stage: label(data.status), error: label(data.error_code) }
     case "plan_summary": return {
       ...run, tasks: (data.tasks ?? []).map(task => ({
-        id: task.task_id, agentId: agentId(task.capability), title: task.capability,
+        id: task.task_id, agentId: agentId(task.capability), title: task.capability, capability: task.capability,
         dependencies: task.depends_on ?? [], status: task.depends_on?.length ? "waiting_dependency" : "queued",
       })),
     }
@@ -31,7 +31,7 @@ export function applyLiveEvent(run, event) {
       const task = run.tasks.find(item => item.id === data.task_id)
       return patchTask({ tools: [...(task?.tools ?? []), { name: data.capability, status: "running" }] })
     }
-    case "agent_result": return patchTask({ result: data.result,
+    case "agent_result": return patchTask({ result: data.result, presentation: data.presentation,
       tools: data.tools?.length
         ? data.tools.map(name => ({ name, status: "completed" }))
         : taskTools?.map(tool => ({ ...tool, status: "completed" })) })

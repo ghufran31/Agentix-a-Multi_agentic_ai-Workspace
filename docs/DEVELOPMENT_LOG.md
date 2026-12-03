@@ -1,5 +1,24 @@
 # Development log
 
+## 2026-12-03 — Rich Workspace responses
+
+Supervisor chat renders typed result views for all 56 registered capabilities.
+It shows tables, profiles, rankings, citations, message headers, and mutation
+receipts. The existing approval action is available in chat with a structured
+review. Unknown capabilities use a scalar-field fallback.
+
+The existing ordered journal associates rich results with the saved assistant
+message on replay. New presentation fields come from validated specialist
+outputs. Gmail message bodies, mailbox IDs, attachments, and page tokens stay
+out of the new presentation fields. Older events use the fields they recorded.
+No provider calls were added.
+
+Ten focused frontend tests and two backend projection tests passed. The
+production build passed with existing CSS and chunk-size warnings. A local
+browser fixture verified a department table and count bars, an employee rank,
+a page citation, a Gmail thread, and a mutation result. Live provider and
+deployed Workspace checks were outside this verification.
+
 ## 2026-12-03 — Supervisor planning request size
 
 Captured the actual Groq SDK JSON body offline for the 56-capability registry.

@@ -1,0 +1,76 @@
+const groups = {
+  project: "database.get_project database.create_project database.list_projects database.update_project database.delete_project",
+  employee: "database.list_employees database.get_employee database.create_employee database.update_employee database.delete_employee",
+  profile: "database.get_employee_profile database.create_employee_profile database.update_employee_profile database.delete_employee_profile",
+  skillAssignment: "database.list_employee_skills database.assign_employee_skill database.update_employee_skill database.remove_employee_skill",
+  department: "database.list_departments database.get_department database.create_department database.update_department database.delete_department",
+  skill: "database.list_skills database.get_skill database.create_skill database.update_skill database.delete_skill",
+  agent: "database.list_ai_agents database.get_ai_agent database.create_ai_agent database.update_ai_agent database.delete_ai_agent",
+  requirement: "project.list_requirements project.get_requirement project.create_requirement project.update_requirement project.delete_requirement",
+  team: "project.list_team_members matching.assign_project_member matching.remove_project_member",
+  specification: "project.plan project.analyze_existing",
+  ranking: "matching.rank matching.list_recommendations matching.update_recommendation_status",
+  mutation: "matching.save_recommendations",
+  mail: "gmail.search gmail.get_message gmail.get_thread gmail.summarize gmail.compose gmail.resolve_employees gmail.send",
+  evidence: "rag.answer research.search",
+}
+export const resultKinds = Object.fromEntries(Object.entries(groups).flatMap(
+  ([kind, names]) => names.split(" ").map(name => [name, kind]),
+))
+
+const list = (value) => Array.isArray(value) ? value : []
+const privateKey = /password|secret|token|credential|cookie|authorization|base64|api.?key|address|email|phone|date_of_birth|raw|metadata|reasoning|trace/i
+export const readable = value => value.replaceAll("_", " ").replace(/^./, char => char.toUpperCase())
+export function scalarFields(record, keys) {
+  return (keys ?? Object.keys(record ?? {}).filter(key => !privateKey.test(key))).map(
+    key => [key, record?.[key]],
+  ).filter(([, value]) => (typeof value === "string" && value.trim()) ||
+    typeof value === "boolean" || Number.isFinite(value)).slice(0, 12)
+}
+
+export function safeSourceUrl(value) {
+  try {
+    const url = new URL(value)
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+const entities = {
+  project: ["project", "projects", ["name", "id", "status", "priority", "start_date", "deadline", "description"]],
+  employee: ["employee", "employees", ["first_name", "last_name", "id", "employee_code", "department_name", "employment_status"]],
+  profile: ["profile", "profiles", ["job_title", "employee_id", "education", "experience_years", "availability_status", "current_workload", "performance_score", "previous_project_score", "completed_projects", "employment_status"]],
+  skillAssignment: ["assignment", "assignments", ["employee_name", "employee_id", "skill_name", "proficiency", "years_experience"]],
+  department: ["department", "departments", ["name", "id", "description", "employee_count"]],
+  skill: ["skill", "skills", ["name", "id", "category", "description", "assignment_count"]],
+  agent: ["ai_agent", "agents", ["name", "id", "agent_type", "status", "description", "capabilities", "project_member_count", "recommendation_count"]],
+  requirement: ["requirement", "requirements", ["requirement", "id", "priority", "deadline", "required_skills", "required_roles"]],
+  team: ["member", "members", ["candidate_name", "project_member_id", "role", "member_type", "status", "assigned_at"]],
+}
+const receiptFields = ["project_id", "employee_id", "employee_skill_id", "department_id", "skill_id", "ai_agent_id",
+  "requirement_id", "project_member_id", "recommendation_id", "name", "deadline", "requirements_created", "saved_count",
+  "role", "member_type", "status", "deleted", "removed", "duplicate_recovered"]
+
+export function responseView(task) {
+  const capability = task.capability ?? task.title ?? ""
+  const title = readable(capability.split(".").at(-1) || "Result")
+  const kind = resultKinds[capability] ?? "fallback"
+  const data = { ...task.result, ...task.presentation }
+  const base = { title, kind, status: task.status }
+  if (task.status !== "completed") return { ...base, text: task.error }
+  if (kind === "evidence") return { ...base, text: data.answer, findings: list(data.findings), sources: list(data.cited_sources), citations: list(data.citations) }
+  if (kind === "ranking") return { ...base, rows: data.candidates ?? data.recommendations ?? (data.recommendation ? [data.recommendation] : []), total: data.total }
+  if (kind === "specification") return { ...base, text: data.answer, specification: data.specification ?? data.proposal?.specification, fields: scalarFields(data, ["milestone_count", "current_requirement_count"]) }
+  if (kind === "mail") return { ...base, rows: list(data.messages), text: data.body,
+    fields: scalarFields(data, ["subject", "message_count", "has_more", "truncated", "has_summary", "address_count", "delivered", "duplicate_recovered"]) }
+  if (kind === "mutation") return { ...base, fields: scalarFields(data, receiptFields) }
+  if (entities[kind]) {
+    const [record, records, keys] = entities[kind]
+    if (Array.isArray(data[records])) return { ...base, rows: data[records], keys, total: data.total, offset: data.offset }
+    if (data[record] && typeof data[record] === "object") return { ...base,
+      fields: [...scalarFields(data[record], keys), ...scalarFields(data, receiptFields.filter(key => !keys.includes(key)))] }
+    return { ...base, fields: scalarFields(data, receiptFields) }
+  }
+  return { ...base, fields: scalarFields(data) }
+}

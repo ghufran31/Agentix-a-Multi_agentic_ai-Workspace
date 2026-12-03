@@ -1,0 +1,51 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import test from "node:test"
+import { applyLiveEvent } from "./liveExecution.js"
+import { initialRun } from "./execution.js"
+import { responseView, resultKinds, safeSourceUrl } from "./richResults.js"
+
+test("every existing backend capability has an explicit chat renderer", () => {
+  const registry = readFileSync(new URL("../../../../../agentix_backend/orchestrator/core/agent_registry.py", import.meta.url), "utf8")
+  const capabilities = [...registry.matchAll(/Capability\(\s*'([^']+)'/g)].map(match => match[1]).sort()
+  assert.equal(capabilities.length, 56)
+  assert.deepEqual(Object.keys(resultKinds).sort(), capabilities)
+})
+
+test("employee pages preserve real counts and do not display private profile attributes", () => {
+  const task = { capability: "database.get_employee", status: "completed",
+    result: { employee: { first_name: "Noor", phone: "private", date_of_birth: "private" } } }
+  assert.deepEqual(responseView(task).fields, [["first_name", "Noor"]])
+  const page = responseView({ capability: "database.list_departments", status: "completed",
+    result: { offset: 20, total: 35, departments: [{ id: 1, employee_count: 0 }] } })
+  assert.equal(page.rows[0].employee_count, 0)
+  assert.equal(page.total, 35)
+  assert.equal(page.offset, 20)
+})
+
+test("the fallback renders safe scalar values and source links require HTTP(S)", () => {
+  const view = responseView({ capability: "future.run", status: "completed",
+    result: { completed: 0, changed: false, access_token: "private", nested: { secret: "private" } } })
+  assert.deepEqual(view.fields, [["completed", 0], ["changed", false]])
+  assert.equal(safeSourceUrl("javascript:alert(1)"), null)
+  assert.equal(safeSourceUrl("https://user:pass@example.com"), null)
+  assert.equal(safeSourceUrl("https://example.com/docs"), "https://example.com/docs")
+})
+
+test("journal replay keeps rich results associated with the saved assistant message", () => {
+  const event = (event_type, data = {}) => ({ event_type, run_id: "run", data })
+  const run = [
+    event("run.queued"),
+    event("plan_summary", { tasks: [{ task_id: "a", capability: "matching.rank" },
+      { task_id: "b", capability: "rag.answer" }] }),
+    event("agent_completed", { task_id: "a" }),
+    event("agent_result", { task_id: "a", result: { candidates: [{ employee_id: 1 }] },
+      presentation: { candidates: [{ employee_id: 1, employee_name: "Noor", model_score: 0.81, rank: 1 }] } }),
+    event("agent_completed", { task_id: "b" }),
+    event("agent_result", { task_id: "b", presentation: { answer: "Synthetic evidence" } }),
+    event("run.completed", { message_id: "response", text: "Complete" }),
+  ].reduce(applyLiveEvent, initialRun)
+  assert.equal(run.messageId, "response")
+  assert.equal(responseView(run.tasks[0]).rows[0].model_score, 0.81)
+  assert.equal(responseView(run.tasks[1]).text, "Synthetic evidence")
+})

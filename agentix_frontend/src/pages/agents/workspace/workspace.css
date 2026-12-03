@@ -130,6 +130,28 @@
 .aw-execution-summary { margin-top: 8px; font-size: .79rem; border: 1px solid var(--aw-border); border-radius: 8px; padding: 5px 8px; color: var(--aw-muted); }
 .aw-execution-summary summary { display: flex; align-items: center; gap: 5px; font-weight: 650; list-style: none; cursor: pointer; }
 .aw-execution-summary[open] summary svg { transform: rotate(180deg); }
+.aw-message-supervisor > div { flex: 1; }
+.aw-rich-results { display: grid; gap: 10px; margin-block: 12px; }
+.aw-rich-result { min-width: 0; border: 1px solid var(--aw-border); border-radius: 14px; padding: 12px; background: var(--aw-surface); box-shadow: var(--aw-shadow); font-size: .86rem; }
+.aw-rich-result header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.aw-rich-result h4 { font-weight: 700; margin: 0; }
+.aw-rich-result header span { color: var(--aw-muted); font-size: .75rem; }
+.aw-rich-result header span[data-status="completed"] { color: var(--aw-accent-text); }
+.aw-rich-result p, .aw-rich-result blockquote { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 5px; }
+.aw-result-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px; margin: 8px 0; }
+.aw-result-facts > div { border-radius: 8px; padding: 7px 9px; background: var(--aw-fill); min-width: 0; }
+.aw-result-facts dt { color: var(--aw-muted); font-size: .75rem; }
+.aw-result-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.aw-result-table-scroll { overflow-x: auto; margin-block: 8px; }
+.aw-result-table { width: 100%; border-collapse: collapse; text-align: left; }
+.aw-result-table th, .aw-result-table td { padding: 7px 9px; border-bottom: 1px solid var(--aw-border); vertical-align: top; }
+.aw-result-table th { background: var(--aw-fill); white-space: nowrap; }
+.aw-result-table td { min-width: 65px; overflow-wrap: anywhere; }
+.aw-result-list { display: grid; gap: 6px; padding: 0; list-style: none; }
+.aw-result-list > li { padding: 9px; border-radius: 9px; background: var(--aw-fill); }
+.aw-result-bullets { padding-inline-start: 20px; list-style: disc; }
+.aw-rich-result a { color: var(--aw-accent-text); text-decoration: underline; }
+.aw-rich-result meter { width: 60px; margin-inline-end: 7px; vertical-align: middle; }
 .aw-running { display: flex; align-items: center; gap: 6px; color: var(--aw-muted); font-size: .79rem; }
 .aw-running span { width: 7px; height: 7px; border-radius: 50%; background: var(--aw-accent); animation: aw-pulse 1.5s ease-in-out infinite alternate; }
 @keyframes aw-pulse { to { opacity: .35; } }
