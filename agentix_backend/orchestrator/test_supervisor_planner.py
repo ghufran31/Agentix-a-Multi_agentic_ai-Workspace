@@ -1,8 +1,8 @@
 import json
 from datetime import date
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, ValidationError
 
@@ -19,7 +19,7 @@ from orchestrator.core.specialist_dispatch import (
 )
 from orchestrator.graph.builder import build_planning_graph
 from orchestrator.graph.nodes import resolve_inputs
-from orchestrator.graph.planner import _bind_deadline_inputs
+from orchestrator.graph.planner import _bind_deadline_inputs, capability_context, compact_json, planner_history
 
 
 def task(task_id, capability, inputs, *, depends_on=(), references=None):
@@ -50,6 +50,36 @@ class PlannerTests(SimpleTestCase):
         self.assertEqual(result['decision'].outcome, 'direct_response')
         self.assertIsNone(result['plan'])
         self.assertEqual(result['metadata']['mode'], 'planning_only')
+        self.model.invoke.assert_not_called()
+
+    def test_expanded_registry_keeps_all_visible_operations_with_small_context(self):
+        registry = specialist_registry()
+        context = ExecutionContext(
+            7, 20, frozenset(registry._capabilities),
+            frozenset(permission for _, cap in registry._capabilities.values() for permission in cap.permissions),
+        )
+        visible = registry.visible(context, allow_approvals=True)
+        catalog = capability_context(visible, 'List projects and rank employees')
+        self.assertEqual(len(catalog), 56)
+        self.assertEqual({entry['name'] for entry in catalog}, set(visible))
+        self.assertLess(len(compact_json(catalog).encode()), 14000)
+        self.assertTrue(next(entry for entry in catalog if entry['name'] == 'database.delete_project')['approval'])
+        history = planner_history([HumanMessage(content='é' * 1500)] * 12)
+        self.assertLessEqual(sum(len(message.content.encode()) for message in history), 2400)
+
+    @override_settings(SUPERVISOR_FALLBACK_ENABLED=False)
+    @patch('orchestrator.graph.planner.structured_llm')
+    @patch('orchestrator.graph.planner.get_llm')
+    def test_413_suppresses_identical_provider_payload(self, factory, structured):
+        structured.return_value.invoke.side_effect = LLMProviderError(413)
+        graph = build_planning_graph(specialist_registry())
+        state = {'request': 'List the synthetic projects affected by the 413 regression.'}
+        first = graph.invoke(state, context=self.context)
+        second = graph.invoke(state, context=self.context)
+        self.assertEqual(first['errors'][0].code, 'request_too_large')
+        self.assertEqual(second['metadata']['invocations'], 0)
+        self.assertTrue(second['metadata']['planner_diagnostic']['same_payload_suppressed'])
+        structured.return_value.invoke.assert_called_once()
 
     def test_single_agent_plan_does_not_dispatch(self):
         result = self.decision('plan', task('draft', 'project.plan', {'task': 'Plan a store'}))
@@ -205,7 +235,7 @@ class PlannerTests(SimpleTestCase):
         with self.assertRaises(ValidationError):
             PlannerDecision(outcome='plan', response='No plan')
         self.model.invoke.return_value = {'parsed': None, 'parsing_error': ValueError('private')}
-        result = self.graph.invoke({'request': 'Hello'}, context=self.context)
+        result = self.graph.invoke({'request': 'Plan a synthetic project.'}, context=self.context)
         self.assertEqual(result['errors'][0].code, 'invalid_model_output')
         self.assertNotIn('private', result['final_response'])
 
@@ -221,7 +251,7 @@ class PlannerTests(SimpleTestCase):
             'raw': AIMessage(content=''),
         }
         with self.assertLogs('orchestrator.core.plan_validator', level='WARNING') as captured:
-            result = self.graph.invoke({'request': 'Hello'}, context=self.context)
+            result = self.graph.invoke({'request': 'Plan a synthetic project.'}, context=self.context)
         diagnostic = captured.records[0].plan_validation
         self.assertEqual(diagnostic['error_code'], 'invalid_model_output')
         self.assertEqual(result['metadata']['plan_validation'], diagnostic)
@@ -426,7 +456,7 @@ class PlannerTests(SimpleTestCase):
     def test_provider_errors_are_safe(self):
         for status, code in ((429, 'rate_limited'), (503, 'provider_error')):
             self.model.invoke.side_effect = LLMProviderError(status)
-            result = self.graph.invoke({'request': 'Hello'}, context=self.context)
+            result = self.graph.invoke({'request': 'Plan a synthetic project.'}, context=self.context)
             self.assertEqual(result['decision'].outcome, 'planning_error')
             self.assertEqual(result['errors'][0].code, code)
             self.assertEqual(result['metadata']['provider_status'], status)

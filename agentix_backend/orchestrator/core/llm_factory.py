@@ -173,7 +173,7 @@ def get_llm(model_name=None, *, provider=None, role='specialist'):
         temperature=settings.GROQ_TEMPERATURE,
         timeout=settings.GROQ_REQUEST_TIMEOUT,
         max_retries=0 if role == 'supervisor' else settings.GROQ_MAX_RETRIES,
-        max_tokens=getattr(settings, 'GROQ_MAX_TOKENS', 16384),
+        max_tokens=min(settings.GROQ_MAX_TOKENS, 3072) if role == 'supervisor' else settings.GROQ_MAX_TOKENS,
         callbacks=callbacks,
     )
 

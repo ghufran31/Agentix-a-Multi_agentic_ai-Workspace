@@ -1,5 +1,29 @@
 # Development log
 
+## 2026-12-03 — Supervisor planning request size
+
+Captured the actual Groq SDK JSON body offline for the 56-capability registry.
+The original body used 55,365 bytes without history and 73,713 bytes with 12
+synthetic history turns. Capability schemas occupied 37,229 bytes before
+message escaping. The response-tool schema occupied 1,752 bytes.
+
+The compact planner catalog retains all authorized capability names, input
+names, output references, and approval indicators. It adds type and enum hints
+for up to eight capabilities relevant to the request. Planner history is
+capped at 2,400 UTF-8 bytes. The same wire fixtures now use 22,128 and 24,644
+bytes. The Groq Supervisor completion limit is capped at 3,072 tokens.
+
+Simple greetings bypass the provider. An unchanged payload rejected with
+HTTP 413 is suppressed for 60 seconds in the configured Django cache. The
+planner logs only sizes and sanitized diagnostics. The production rejection
+body and account-specific threshold were unavailable.
+
+One live `openai/gpt-oss-120b` request selected `database.list_projects` from
+the complete catalog in 1.97 seconds. Groq reported 4,519 input and 201 output
+tokens. The plan was validated without dispatching it.
+All 51 focused planner, gateway, integrated graph, and persistent Supervisor
+unit tests passed. Django's system check passed.
+
 ## 2026-12-02 — End-to-end workflow verification · Phase 05
 
 Confirmed a Workspace authorization gap: `workspace_grants` omitted the

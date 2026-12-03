@@ -1,3 +1,4 @@
+import json
 from contextlib import ExitStack
 from datetime import date
 from types import SimpleNamespace
@@ -178,7 +179,8 @@ class PersistentSupervisorTests(ConversationFixtures, SimpleTestCase):
         self.plan(gated=False)
         self.app.turn(self.thread, self.user, 10, 'Use this project', project_id=4)
         messages = self.planner.invoke.call_args.args[0]
-        self.assertIn('"trusted_project_deadline": "2027-01-15"', messages[1].content)
+        planning_context = json.loads(messages[1].content.split('\n', 1)[1])
+        self.assertEqual(planning_context['trusted_project_deadline'], '2027-01-15')
 
     def test_planning_and_real_modes_do_not_execute_mock_or_approval(self):
         self.plan(gated=False)

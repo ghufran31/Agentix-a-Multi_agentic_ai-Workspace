@@ -2,17 +2,20 @@ import json
 import logging
 import re
 from datetime import date, datetime
+from hashlib import sha256
 from pathlib import Path
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ValidationError
 
 from orchestrator.core.execution_context import ExecutionContext
 from orchestrator.core.llm_factory import (
-    get_llm, resolve_llm_selection, structured_llm, supervisor_structured_method,
+    LLMProviderError, get_llm, resolve_llm_selection, structured_llm, supervisor_structured_method,
 )
 from orchestrator.core.plan_schemas import ExecutionError, ExecutionPlan, PlannerDecision
 from orchestrator.core.plan_validator import (
@@ -25,6 +28,53 @@ from orchestrator.core.supervisor_routing import (
 
 PROMPT = Path(__file__).resolve().parents[1] / 'prompts' / 'supervisor.md'
 logger = logging.getLogger(__name__)
+GREETING = re.compile(r'(?:hi|hello|hey)(?: there)?[.!?\s]*', re.IGNORECASE)
+
+
+def compact_json(value):
+    return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+
+def capability_context(visible, request):
+    # Every authorized operation remains selectable. Expand field types and enums
+    # only for the handful whose names best match this turn.
+    def words(value):
+        return {word.removesuffix('s') for word in re.findall(r'[a-z]+', value.lower())}
+
+    terms = words(request)
+    ranked = sorted(visible, key=lambda name: len(words(name) & terms), reverse=True)
+    detailed = {name for name in ranked[:8] if words(name) & terms}
+    entries = []
+    for name, (_, cap) in visible.items():
+        schema = cap.input_schema.model_json_schema()
+        required = set(schema.get('required', ()))
+        inputs = {key: ('required' if key in required else 'optional')
+                  for key in schema.get('properties', {})}
+        if name in detailed:
+            for key, field in schema.get('properties', {}).items():
+                variants = field.get('anyOf', [field])
+                kinds = [variant.get('type', 'object') for variant in variants]
+                choices = next((variant['enum'] for variant in variants if 'enum' in variant), None)
+                inputs[key] += ': ' + ('|'.join(map(str, choices)) if choices else '|'.join(kinds))
+        entries.append({'name': name, 'inputs': inputs, 'output_fields': list(cap.output_schema.model_fields),
+                        **({'approval': True} if cap.approval_required else {})})
+    return entries
+
+
+def planner_history(messages):
+    remaining = 2400
+    history = []
+    for message in reversed(messages):
+        if type(message) not in (HumanMessage, AIMessage) or not isinstance(message.content, str):
+            continue
+        content = message.content.encode()[:min(remaining, 600)].decode(errors='ignore')
+        if content:
+            history.append(type(message)(content=content))
+            remaining -= len(content.encode())
+        if not remaining:
+            break
+    return list(reversed(history))
+
 PROJECT_CAPABILITIES = {
     'database.get_project',
     'database.create_project',
@@ -208,7 +258,7 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                 detail['exception_type'] = type(exc).__name__
             for key in ('provider', 'requested_model', 'model', 'structured_output_method',
                         'finish_reason', 'provider_status', 'input_tokens', 'output_tokens', 'total_tokens',
-                        'plan_validation'):
+                        'plan_validation', 'request_size', 'same_payload_suppressed'):
                 if key in metadata:
                     detail[key] = metadata[key]
             metadata['planner_diagnostic'] = detail
@@ -220,6 +270,9 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
 
         if not request or len(request) > 4000:
             decision, error = failure('invalid_request', 'Provide a request of 1 to 4,000 characters.')
+        elif GREETING.fullmatch(request):
+            decision = PlannerDecision(outcome='direct_response', response='Hello! How can I help with your workspace?')
+            pending_update = state.get('pending_request')
         else:
             visible = registry.visible(context, allow_approvals=allow_approvals)
             if capability_filter is not None:
@@ -232,17 +285,12 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             workflow = remember_request and _create_and_match(effective, visible)
             project_id = state.get('project_id')
             evidence = {
-                'capabilities': [
-                    {'name': name, 'agent': agent.name, 'description': agent.description,
-                     'inputs': cap.input_schema.model_json_schema(),
-                     'output_fields': list(cap.output_schema.model_fields)}
-                    for name, (agent, cap) in visible.items()
-                ],
+                'capabilities': capability_context(visible, effective),
                 'limits': {'max_tasks': limits.max_tasks, 'max_depth': limits.max_depth},
                 'project_id': project_id,
                 'trusted_project_deadline': context.project_deadline,
                 'explicit_request_deadline': requested_deadline.isoformat() if requested_deadline else None,
-                'project_requirements': json.dumps(state.get('project_requirements', {}))[:3000],
+                'project_requirements': compact_json(state.get('project_requirements', {}))[:1000],
                 'previous_results': [
                     {'task_id': item.task_id, 'capability': item.capability, 'status': item.status}
                     for item in list(state.get(
@@ -252,17 +300,43 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             }
             history_limit = settings.LLM_PLANNER_HISTORY_MESSAGES
             recent_messages = state.get('messages', [])[-history_limit:] if history_limit else ()
-            history = [
-                type(message)(content=message.content[:1500])
-                for message in recent_messages
-                if type(message) in (HumanMessage, AIMessage) and isinstance(message.content, str)
-            ]
+            history = planner_history(recent_messages)
             messages = [
                 SystemMessage(content=PROMPT.read_text(encoding='utf-8')),
                 *history,
-                HumanMessage(content='Server-provided planning context as JSON:\n' + json.dumps(evidence)),
+                HumanMessage(content='Server-provided planning context as JSON:\n' + compact_json(evidence)),
                 HumanMessage(content=effective),
             ]
+            def invoke(provider, model):
+                configure_attempt(provider, model)
+                payload = [message.content for message in messages]
+                fingerprint = sha256(compact_json([context.company_id, context.user_id, provider,
+                                                   model, payload]).encode()).hexdigest()
+                cache_key = f'agentix:planner:413:{fingerprint}'
+                metadata['request_size'] = {
+                    'capability_count': len(visible),
+                    'capability_bytes': len(compact_json(evidence['capabilities']).encode()),
+                    'history_bytes': sum(len(message.content.encode()) for message in history),
+                    'message_bytes': len(compact_json(payload).encode()),
+                    'decision_tool_bytes': len(compact_json(convert_to_openai_tool(PlannerDecision)).encode()),
+                }
+                if cache.get(cache_key):
+                    metadata['same_payload_suppressed'] = True
+                    metadata['invocations'] -= 1
+                    raise LLMProviderError(413)
+                try:
+                    return structured_llm(
+                        get_llm(model, provider=provider, role='supervisor'),
+                        PlannerDecision, include_raw=True,
+                    ).invoke(messages)
+                except PROVIDER_EXCEPTIONS as exc:
+                    if provider_failure(exc)[0] == 413:
+                        wire_request = getattr(exc, 'request', None)
+                        if wire_request is not None:
+                            metadata['request_size']['wire_bytes'] = len(wire_request.content)
+                        cache.set(cache_key, True, timeout=60)
+                    raise
+
             try:
                 if remember_request and request.casefold().rstrip('.!') in RESET_REQUESTS:
                     decision = PlannerDecision(outcome='direct_response', response='Pending request cleared.')
@@ -274,22 +348,13 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                 else:
                     stage = 'provider_request'
                     if planner is None and settings.SUPERVISOR_FALLBACK_ENABLED:
-                        def invoke(provider, model):
-                            configure_attempt(provider, model)
-                            return structured_llm(
-                                get_llm(model, provider=provider, role='supervisor'),
-                                PlannerDecision, include_raw=True,
-                            ).invoke(messages)
-
                         result = invoke_with_fallback(invoke, metadata)
                     else:
-                        if planner is None:
-                            configure_attempt(*resolve_llm_selection(role='supervisor'))
-                            runnable = structured_llm(get_llm(role='supervisor'), PlannerDecision, include_raw=True)
-                        else:
-                            runnable = planner
                         metadata['invocations'] = 1
-                        result = runnable.invoke(messages)
+                        if planner is None:
+                            result = invoke(*resolve_llm_selection(role='supervisor'))
+                        else:
+                            result = planner.invoke(messages)
                     stage = 'response_envelope'
                     if not isinstance(result, dict):
                         raise TypeError('Expected a structured response envelope.')
@@ -414,8 +479,9 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             except PROVIDER_EXCEPTIONS as exc:
                 status, category, _ = provider_failure(exc)
                 metadata['provider_status'] = status
-                code = 'rate_limited' if status == 429 else 'provider_error'
+                code = 'rate_limited' if status == 429 else 'request_too_large' if status == 413 else 'provider_error'
                 response = ('The planner is rate limited. Try again later.' if status == 429
+                            else 'The planning request was too large. Try a shorter request or start a new conversation.' if status == 413
                             else 'The planning provider is unavailable.')
                 record_failure(code, category, exc)
                 decision, error = failure(code, response)
@@ -453,7 +519,8 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             'decision': decision, 'plan': decision.plan, 'errors': [error] if error else [],
             'final_response': decision.response, 'metadata': metadata,
             'user_id': context.user_id, 'company_id': context.company_id,
-            'messages': ([user_message] if execute_mock and decision.outcome == 'plan'
+            'messages': ([] if error and error.code == 'request_too_large'
+                         else [user_message] if execute_mock and decision.outcome == 'plan'
                          else [user_message, AIMessage(content=decision.response)]),
         }
 

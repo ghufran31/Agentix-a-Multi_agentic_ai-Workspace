@@ -1,3 +1,4 @@
+import json
 from threading import Barrier, Lock
 from unittest.mock import Mock
 
@@ -179,7 +180,8 @@ class IntegratedGraphTests(SimpleTestCase):
         self.assertEqual(result['project_id'], 42)
         self.assertEqual(result['project_requirements'], {'scope': 'fixture'})
         self.assertNotIn('"value": 99', result['final_response'])
-        self.assertIn('"task_id": "a"', str(self.planner.invoke.call_args.args[0][-2].content))
+        context_json = self.planner.invoke.call_args.args[0][-2].content.split('\n', 1)[1]
+        self.assertIn('a', [item['task_id'] for item in json.loads(context_json)['previous_results']])
         self.worker.assert_called_once()
 
     def test_graph_refuses_implicit_live_planner(self):
