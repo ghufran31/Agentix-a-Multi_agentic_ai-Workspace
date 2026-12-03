@@ -1,5 +1,10 @@
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+
+def _missing(value):
+    return value is None
+
+
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -19,6 +24,12 @@ class RankedCandidate(StrictModel):
     missing_skills: list[str]
     availability_status: str
     explanation: str
+    # Older checkpoint and approval payloads must serialize exactly as before.
+    employee_code: str | None = Field(default=None, exclude_if=_missing)
+    department_name: str | None = Field(default=None, exclude_if=_missing)
+    job_title: str | None = Field(default=None, exclude_if=_missing)
+    experience_years: str | None = Field(default=None, exclude_if=_missing)
+    current_workload: str | None = Field(default=None, exclude_if=_missing)
 
 class MatchingExecutionMetadata(StrictModel):
     project_id: int

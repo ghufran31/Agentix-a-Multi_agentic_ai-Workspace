@@ -59,6 +59,7 @@ export function responseView(task) {
   const data = { ...task.result, ...task.presentation }
   const base = { title, kind, status: task.status }
   if (task.status !== "completed") return { ...base, text: task.error }
+  if (data.count_only === true && Number.isInteger(data.total)) return { ...base, kind: "count", total: data.total }
   if (kind === "evidence") return { ...base, text: data.answer, findings: list(data.findings), sources: list(data.cited_sources), citations: list(data.citations) }
   if (kind === "ranking") return { ...base, rows: data.candidates ?? data.recommendations ?? (data.recommendation ? [data.recommendation] : []), total: data.total }
   if (kind === "specification") return { ...base, text: data.answer, specification: data.specification ?? data.proposal?.specification, fields: scalarFields(data, ["milestone_count", "current_requirement_count"]) }
@@ -73,4 +74,11 @@ export function responseView(task) {
     return { ...base, fields: scalarFields(data, receiptFields) }
   }
   return { ...base, fields: scalarFields(data) }
+}
+
+export function matchingScoreText(score) {
+  if (score == null || score === "") return ""
+  const numeric = Number(score)
+  if (!Number.isFinite(numeric) || numeric < 0 || numeric > 1) return String(score)
+  return new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 3 }).format(numeric)
 }

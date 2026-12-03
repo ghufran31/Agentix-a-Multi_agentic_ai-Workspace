@@ -60,7 +60,7 @@ class DispatchFailure(Exception):
         self.metadata = metadata or {}
 
 
-def validate_real_plan(plan, registry, context, limits):
+def validate_real_plan(plan, registry, context, limits, *, verified_ranking=None):
     order = validate_plan(
         plan,
         registry,
@@ -68,6 +68,7 @@ def validate_real_plan(plan, registry, context, limits):
         limits,
         require_mock=False,
         allow_approvals=True,
+        verified_ranking=verified_ranking,
     )
     for task in plan.tasks:
         if not _binding_matches(registry, task.capability):

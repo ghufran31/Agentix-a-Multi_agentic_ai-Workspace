@@ -1,10 +1,11 @@
 from datetime import date, timedelta
 from dataclasses import replace
 from decimal import Decimal
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.forms.models import model_to_dict
 from django.test import SimpleTestCase, TransactionTestCase
 from langchain_core.messages import AIMessage
 from pydantic import ValidationError
@@ -20,7 +21,7 @@ from orchestrator.core.matching_capabilities import (
 from orchestrator.core.plan_schemas import ExecutionPlan
 from orchestrator.core.plan_validator import PlanLimits, PlanValidationFailure, validate_plan
 from orchestrator.core.specialist_dispatch import DispatchFailure, dispatch_real
-from orchestrator.graph.checkpoints import memory_checkpoints
+from orchestrator.graph.checkpoints import memory_checkpoints, open_postgres_checkpoints
 from orchestrator.graph.conversations import SupervisorConversations
 from orchestrator.ml_engine.loader import load_model
 from orchestrator.models import DatabaseMutationReceipt
@@ -180,6 +181,76 @@ class MatchingCapabilityWorkflowTests(TransactionTestCase):
             execution_id=execution_id or uuid4().hex,
             task_id=capability,
         )
+
+    @patch.dict('os.environ', {'AGENTIX_CHECKPOINT_DSN': ''})
+    def test_checkpoint_followups_save_show_and_assign_ranked_employees(self):
+        profile_fields = model_to_dict(self.employee.ai_profile, exclude=['id', 'employee'])
+        for index in (2, 3):
+            employee = Employee.objects.create(
+                department=self.department, employee_code=f'MATCH-00{index}',
+                first_name=f'Fixture {index}', last_name='Engineer',
+            )
+            EmployeeAIProfile.objects.create(employee=employee, **profile_fields)
+            EmployeeSkill.objects.create(employee=employee, skill=self.skill, proficiency=4, years_experience=3)
+        planner = Mock()
+        planner.invoke.return_value = {'parsed': {
+            'outcome': 'plan', 'response': 'Rank employees.',
+            'plan': {'goal': 'Rank employees', 'tasks': [{
+                'task_id': 'lookup', 'description': 'Rank candidates.', 'capability': 'matching.rank',
+                'inputs': {'project_id': self.project.pk},
+            }]},
+        }}
+
+        def service_for(store):
+            return SupervisorConversations(
+                self.registry, store, mode='real', planner=planner,
+                grants=lambda _: (self.all_capabilities, self.permissions),
+            )
+
+        caller = (self.owner, self.company.pk)
+        with open_postgres_checkpoints(setup=True) as store:
+            service = service_for(store)
+            thread = service.create_thread(*caller)
+            state = service.turn(thread, *caller, f'Rank employees for project #{self.project.pk}.')
+        candidates = state['results']['lookup'].output['structured_output']['candidates']
+        self.assertEqual(len(candidates), 3)
+        self.assertEqual(candidates[0]['department_name'], 'Engineering')
+
+        with open_postgres_checkpoints() as store:
+            service = service_for(store)
+            state = service.turn(thread, *caller, 'ok save that', execution_id='contextual-save')
+            self.assertFalse(Recommendation.objects.exists())
+            self.assertEqual(state['pending_approvals'][0]['capability'], 'matching.save_recommendations')
+            completed = service.resume(
+                thread, *caller, approval_id=state['pending_approvals'][0]['approval_id'],
+                execution_id='contextual-save', approved=True,
+            )
+            self.assertEqual(completed['results']['save_recommendations'].output['saved_count'], 3)
+            repeated = service.turn(thread, *caller, 'ok save that')
+            self.assertIn('already saved', repeated['final_response'])
+            self.assertEqual(Recommendation.objects.count(), 3)
+
+        with open_postgres_checkpoints() as store:
+            service = service_for(store)
+            state = service.turn(thread, *caller, 'show the second employee')
+            self.assertEqual(state['results']['employee_details'].output['employee']['id'],
+                             candidates[1]['employee_id'])
+            state = service.turn(thread, *caller, 'assign the first three', execution_id='contextual-assign')
+            self.assertFalse(ProjectMember.objects.exists())
+            approvals = []
+            while state['pending_approvals']:
+                pending, = state['pending_approvals']
+                approvals.append(pending['capability'])
+                self.assertLessEqual(len(approvals), 6)
+                state = service.resume(
+                    thread, *caller, approval_id=pending['approval_id'],
+                    execution_id='contextual-assign', approved=True,
+                )
+        self.assertEqual(approvals.count('matching.update_recommendation_status'), 3)
+        self.assertEqual(approvals.count('matching.assign_project_member'), 3)
+        self.assertEqual(set(ProjectMember.objects.values_list('employee_id', flat=True)),
+                         {row['employee_id'] for row in candidates})
+        planner.invoke.assert_called_once()
 
     def dispatch_approved(self, capability, values, *, context=None):
         context = context or self.context(capability=capability)

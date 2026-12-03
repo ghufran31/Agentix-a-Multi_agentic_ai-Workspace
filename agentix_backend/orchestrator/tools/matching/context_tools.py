@@ -51,6 +51,7 @@ def context_tools(context):
         total = employees_qs.count()
         requested = {value.strip().casefold() for value in (skill_filter or [])}
         ranked, exclusions = [], []
+        ranked_employees = {}
         seen = cursor = eligible_count = 0
         evaluation_date = date.today()
         while batch := list(employees_qs.filter(pk__gt=cursor)[:BATCH_SIZE]):
@@ -72,6 +73,11 @@ def context_tools(context):
             ranked.extend(batch_ranked)
             ranked.sort(key=lambda row: (-row['positive_probability'], row['employee_id']))
             del ranked[top_n:]
+            ranking_ids = {row['employee_id'] for row in ranked}
+            ranked_employees = {
+                employee.pk: employee for employee in (*ranked_employees.values(), *selected)
+                if employee.pk in ranking_ids
+            }
             for row in rows:
                 reasons = row['rejection_reasons'] + row['feature_errors']
                 if reasons and len(exclusions) < 25:
@@ -80,7 +86,13 @@ def context_tools(context):
             return failure('Candidate retrieval count changed. Retry matching.')
         result = []
         for rank, row in enumerate(ranked[:top_n], 1):
-            result.append(dict(employee_id=row['employee_id'], employee_name=f"Employee {row['employee_id']}",
+            employee = ranked_employees[row['employee_id']]
+            profile = employee.ai_profile
+            result.append(dict(employee_id=employee.pk,
+                               employee_name=f'{employee.first_name} {employee.last_name}'.strip(),
+                               employee_code=employee.employee_code, department_name=employee.department.name,
+                               job_title=profile.job_title, experience_years=str(profile.experience_years),
+                               current_workload=str(profile.current_workload),
                                rank=rank, model_score=row['positive_probability'],
                                matched_skills=row['matched_skills'], missing_skills=row['missing_skills'],
                                availability_status=row['features']['availability_status'],

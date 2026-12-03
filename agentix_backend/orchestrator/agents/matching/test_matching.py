@@ -89,6 +89,17 @@ class MatchingTests(TestCase):
         expected.sort(key=lambda row: (-row[1], row[0]))
         self.assertEqual([(row.employee_id, row.model_score) for row in result.candidates], expected)
         self.assertEqual([row.rank for row in result.candidates], [1, 2])
+        employees = {employee.pk: employee for employee in self.employees}
+        for row in result.candidates:
+            employee = employees[row.employee_id]
+            self.assertEqual(row.employee_name, f'{employee.first_name} {employee.last_name}')
+            self.assertEqual(row.employee_code, employee.employee_code)
+            self.assertEqual(row.department_name, employee.department.name)
+            self.assertEqual(row.job_title, employee.ai_profile.job_title)
+            self.assertEqual(row.experience_years, f'{employee.ai_profile.experience_years:.2f}')
+            self.assertEqual(row.current_workload, f'{employee.ai_profile.current_workload:.2f}')
+            self.assertIn('python', row.matched_skills)
+            self.assertIn('Required-skill overlap', row.explanation)
         print('Independent fixture scores:', [score for _, score in expected])
 
     def test_missing_features_and_empty_ranking(self):

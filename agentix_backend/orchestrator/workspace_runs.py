@@ -7,6 +7,7 @@ from uuid import UUID
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from redis.exceptions import RedisError
@@ -36,6 +37,7 @@ from .graph.checkpoints import open_postgres_checkpoints
 from .graph.approvals import ApprovalRequest
 from .graph.conversations import SupervisorConversations
 from .graph.events import workspace_result
+from .graph.response_intent import count_request
 from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun, WorkspaceRunEvent
 from .workspace_events import WorkspaceEvent, publish_workspace_event
 
@@ -149,9 +151,10 @@ def claim_next_run():
 def execute_graph(run, record):
     conversation = run.conversation
     # An interrupted checkpoint is never resumed by a new run.
-    abandoned = conversation.runs.filter(
-        status__in=(WorkspaceRun.Status.CANCELLED, WorkspaceRun.Status.FAILED),
-        created_at__lt=run.created_at,
+    abandoned = conversation.runs.filter(created_at__lt=run.created_at).filter(
+        Q(status=WorkspaceRun.Status.CANCELLED)
+        | Q(status=WorkspaceRun.Status.FAILED, events__event_type='run.failed',
+            events__data__error_code='execution_interrupted')
     ).order_by('-created_at').values_list('pk', flat=True).first()
     identifier = 'workspace-' + conversation.pk.hex
     if abandoned:
@@ -229,10 +232,12 @@ DELETED_RESULTS = {
 RECORD_ACTIONS = {'get': 'Retrieved', 'create': 'Created', 'update': 'Updated', 'assign': 'Created'}
 
 
-def record_finding(capability, result):
+def record_finding(capability, result, *, count_only=False):
     if type(result.get('total')) is int:
         for field, label in LIST_RESULTS.items():
             if isinstance(result.get(field), list):
+                if count_only:
+                    return f"Total {label}: {result['total']}."
                 return f"Retrieved {len(result[field])} of {result['total']} {label}."
     if result.get('deleted') is True or result.get('removed') is True:
         for field, label in reversed(DELETED_RESULTS.items()):
@@ -245,12 +250,14 @@ def record_finding(capability, result):
         for field, label in RECORD_RESULTS.items():
             row = result.get(field)
             if isinstance(row, dict) and type(row.get('id')) is int:
-                name = short_finding(row.get('name'))
+                name = short_finding(row.get('name') or ' '.join(
+                    row[key] for key in ('first_name', 'last_name') if isinstance(row.get(key), str)
+                ))
                 return f"{action} {label} #{row['id']}" + (f" ({name})." if name else '.')
     return None
 
 
-def completed_finding(task):
+def completed_finding(task, *, count_only=False):
     output = task.output
     result = workspace_result(task)
     if task.capability == 'database.get_project' and 'project_id' in result:
@@ -278,7 +285,8 @@ def completed_finding(task):
         if not ranked:
             return 'Employee matching returned no ranked candidates.'
         first = ranked[0]
-        return f"Ranked {len(ranked)} employees. Employee #{first['employee_id']} ranked first."
+        lead = short_finding(first.get('employee_name')) or f"Employee #{first['employee_id']}"
+        return f"Ranked {len(ranked)} employees. {lead} ranked first."
     if task.capability == 'research.search':
         findings = (output.get('summary') or {}).get('findings', [])
         claim = short_finding(findings[0].get('claim')) if findings else ''
@@ -316,12 +324,13 @@ def completed_finding(task):
     if task.capability == 'matching.update_recommendation_status':
         recommendation = result['recommendation']
         return f"Updated recommendation #{recommendation['id']} to {recommendation['status']}."
-    finding = record_finding(task.capability, result)
+    finding = record_finding(task.capability, result, count_only=count_only)
     return finding or f"{task.capability} returned no displayable result."
 
 
 def summary_sections(summary):
-    sections = [completed_finding(task) for task in summary.completed[:4]]
+    count_only = len(summary.plan.tasks) == 1 and count_request(summary.request)
+    sections = [completed_finding(task, count_only=count_only) for task in summary.completed[:4]]
     if len(summary.completed) > 4:
         sections.append(f"{len(summary.completed) - 4} other tasks completed.")
     for tasks, label in ((summary.failed, 'Failed'), (summary.blocked, 'Blocked')):

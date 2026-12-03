@@ -66,6 +66,22 @@ class WorkspaceReadSpecialistTests(TransactionTestCase):
         self.assertEqual(''.join(run.events.filter(event_type='response.delta').order_by('id')
                                  .values_list('data__text', flat=True)), persisted)
 
+    def test_count_uses_company_total_even_when_only_one_row_is_retrieved(self):
+        Department.objects.bulk_create([Department(company=self.company, name=f'Department {i}') for i in range(3)])
+        run, _ = enqueue_run(self.chat.pk, uuid4(), 'How many departments are in my company?')
+        with (
+            patch('orchestrator.workspace_runs.open_postgres_checkpoints',
+                  return_value=nullcontext(memory_checkpoints())),
+            patch('orchestrator.graph.planner.get_llm') as provider,
+        ):
+            execute_claimed_run(claim_next_run())
+        provider.assert_not_called()
+        delivered = run.events.get(event_type='agent_result').data
+        self.assertEqual(delivered['result']['total'], 3)
+        self.assertEqual(len(delivered['result']['departments']), 1)
+        self.assertTrue(delivered['presentation']['count_only'])
+        self.assertEqual(self.chat.messages.get(role='assistant').content, 'Total departments: 3.')
+
     @patch('orchestrator.core.gmail_agent.access_token', return_value='synthetic-token')
     @patch('orchestrator.core.gmail_agent._request', return_value={
         'messages': [{'id': 'synthetic-id'}], 'nextPageToken': 'synthetic-private-token',

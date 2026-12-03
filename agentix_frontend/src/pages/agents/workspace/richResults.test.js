@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { applyLiveEvent } from "./liveExecution.js"
 import { initialRun } from "./execution.js"
-import { responseView, resultKinds, safeSourceUrl } from "./richResults.js"
+import { matchingScoreText, responseView, resultKinds, safeSourceUrl } from "./richResults.js"
 
 test("every existing backend capability has an explicit chat renderer", () => {
   const registry = readFileSync(new URL("../../../../../agentix_backend/orchestrator/core/agent_registry.py", import.meta.url), "utf8")
@@ -30,6 +30,22 @@ test("the fallback renders safe scalar values and source links require HTTP(S)",
   assert.equal(safeSourceUrl("javascript:alert(1)"), null)
   assert.equal(safeSourceUrl("https://user:pass@example.com"), null)
   assert.equal(safeSourceUrl("https://example.com/docs"), "https://example.com/docs")
+})
+
+test("count-only results suppress chat record rows and retain the exact total", () => {
+  const view = responseView({ capability: "database.list_employees", status: "completed",
+    result: { total: 1007, employees: [{ id: 1 }] }, presentation: { count_only: true } })
+  assert.equal(view.kind, "count")
+  assert.equal(view.total, 1007)
+  assert.equal(view.rows, undefined)
+})
+
+test("matching display keeps the exact score in data and distinguishes close scores", () => {
+  const candidate = { employee_name: "Noor", employee_code: "E001", department_name: "Engineering",
+    job_title: "Developer", experience_years: "4.50", current_workload: "20.00", model_score: 0.8123411 }
+  const view = responseView({ capability: "matching.rank", status: "completed", presentation: { candidates: [candidate] } })
+  assert.deepEqual(view.rows, [candidate])
+  assert.notEqual(matchingScoreText(0.81234), matchingScoreText(0.81231))
 })
 
 test("journal replay keeps rich results associated with the saved assistant message", () => {

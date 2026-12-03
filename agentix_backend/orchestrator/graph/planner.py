@@ -25,16 +25,19 @@ from orchestrator.core.plan_validator import (
 from orchestrator.core.supervisor_routing import (
     PROVIDER_EXCEPTIONS, invoke_with_fallback, provider_failure,
 )
+from .matching_followups import followup_decision
+from .response_intent import count_request
 
 PROMPT = Path(__file__).resolve().parents[1] / 'prompts' / 'supervisor.md'
 logger = logging.getLogger(__name__)
 GREETING = re.compile(r'(?:hi|hello|hey)(?: there)?[.!?\s]*', re.IGNORECASE)
 CAPABILITY_HELP = re.compile(r'(?:help|what can you do|how can you help)[.!?\s]*', re.IGNORECASE)
 SIMPLE_LIST = re.compile(
-    r'(?:please\s+)?(?:list|show(?: me)?|display|count|how many)\s+'
+    r'(?:please\s+)?(?:list|show(?: me)?|display|count|how many|'
+    r'(?:what is|give me|show me) the (?:total number|number|count) of)\s+'
     r'(?:(?:all|my|our|the)\s+)?'
     r'(projects|employees|departments|skills|ai agents|employee skill assignments)'
-    r'(?:\s+(?:are there|(?:do we|do i) have|in (?:my|our|the) company))?[.!?\s]*',
+    r'(?:\s+(?:are there|(?:do we|do i) have|(?:are )?in (?:my|our|the) company))?[.!?\s]*',
     re.IGNORECASE,
 )
 LIST_CAPABILITIES = {
@@ -46,9 +49,9 @@ LIST_CAPABILITIES = {
     'employee skill assignments': 'database.list_employee_skills',
 }
 PROJECT_READ = re.compile(
-    r'(?:please\s+)?(?:list|show(?: me)?)\s+'
+    r'(?:please\s+)?(?:list|show(?: me)?|count|how many)\s+'
     r'(?:the\s+)?(requirements|team members|saved recommendations)\s+'
-    r'(?:for|of)\s+project(?:\s+id)?\s*#?\s*([0-9]{1,19})[.!?\s]*',
+    r'(?:are there\s+)?(?:for|of)\s+project(?:\s+id)?(?:\s+|\s*#\s*)([0-9]{1,19})[.!?\s]*',
     re.IGNORECASE,
 )
 PROJECT_LIST_CAPABILITIES = {
@@ -73,6 +76,8 @@ def simple_read_decision(request, visible, project_id):
         return None
     if capability not in visible:
         return PlannerDecision(outcome='unsupported', response='This lookup is unavailable in your workspace.')
+    if count_request(request):
+        inputs['limit'] = 1
     return PlannerDecision(
         outcome='plan', response='I’ll look up the records in your workspace.',
         plan=ExecutionPlan(goal=request, tasks=[{
@@ -397,10 +402,20 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                     raise
 
             try:
+                verified_ranking = None
+                contextual = None
+                if remember_request:
+                    contextual, verified_ranking = followup_decision(state, request, visible, context, project_id)
                 if remember_request and request.casefold().rstrip('.!') in RESET_REQUESTS:
                     decision = PlannerDecision(outcome='direct_response', response='Pending request cleared.')
                 elif capability_filter is not None and (lookup := simple_read_decision(request, visible, project_id)):
                     decision = lookup
+                elif contextual is not None:
+                    decision = contextual
+                    if verified_ranking is not None:
+                        metadata['checkpoint_ranking_save'] = True
+                    if project_id is None and decision.plan:
+                        project_id = decision.plan.tasks[-1].inputs.get('project_id')
                 elif workflow and (requested_deadline is None or invalid_deadline):
                     decision = PlannerDecision(
                         outcome='clarification',
@@ -493,7 +508,7 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                         decision = decision.model_copy(update={'response': 'I’ll run the validated workspace tasks.'})
                     decision = decision.model_copy(update={'plan': plan})
                     validate_plan(decision.plan, registry, context, limits, require_mock=False,
-                                  allow_approvals=allow_approvals)
+                                  allow_approvals=allow_approvals, verified_ranking=verified_ranking)
                     for task in decision.plan.tasks:
                         if task.capability in PROJECT_ID_CAPABILITIES and (
                             'project_id' not in task.references
@@ -590,7 +605,7 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             except ValueError:
                 decision, error = failure('invalid_plan', 'The proposed plan did not pass validation.')
 
-            if remember_request and decision.outcome == 'clarification':
+            if remember_request and decision.outcome == 'clarification' and contextual is None:
                 pending_update = {'request': original, 'deadline': (
                     requested_deadline.isoformat() if requested_deadline else None
                 )}

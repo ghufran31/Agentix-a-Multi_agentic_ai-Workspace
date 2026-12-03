@@ -1,4 +1,4 @@
-import { responseView, readable, safeSourceUrl, scalarFields } from "./richResults.js"
+import { matchingScoreText, responseView, readable, safeSourceUrl, scalarFields } from "./richResults.js"
 
 function valueText(value) {
   return typeof value === "boolean" ? (value ? "Yes" : "No") : value
@@ -41,8 +41,9 @@ function Rankings({ rows, total }) {
         <strong>{row.rank != null && `#${row.rank} · `}{row.employee_name ??
           (row.employee_id != null ? `Employee #${row.employee_id}` : `AI agent #${row.ai_agent_id ?? "—"}`)}</strong>
         {score != null && <p>{bounded && <meter min={0} max={1} value={numeric} aria-label="Matching score" />}
-          Matching score {bounded ? new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }).format(numeric) : score}</p>}
-        <Facts fields={scalarFields(row, ["availability_status", "recommended_role", "status"])} />
+          Matching score {matchingScoreText(score)}</p>}
+        <Facts fields={scalarFields(row, ["employee_code", "department_name", "job_title", "experience_years",
+          "availability_status", "current_workload", "recommended_role", "status"])} />
         {row.matched_skills?.length > 0 && <p>Matched skills · {row.matched_skills.join(", ")}</p>}
         {row.missing_skills?.length > 0 && <p>Missing skills · {row.missing_skills.join(", ")}</p>}
         {(row.explanation || row.reason) && <p>{row.explanation || row.reason}</p>}
@@ -68,6 +69,7 @@ function Evidence({ view }) {
 
 function ResultBody({ view }) {
   if (view.status !== "completed") return <p>{view.text || readable(view.status ?? "unavailable")}</p>
+  if (view.kind === "count") return <Facts fields={[[ "total", view.total ]]} />
   if (view.kind === "evidence") return <Evidence view={view} />
   if (view.kind === "ranking") return <Rankings rows={view.rows} total={view.total} />
   if (view.kind === "specification" && view.specification) {

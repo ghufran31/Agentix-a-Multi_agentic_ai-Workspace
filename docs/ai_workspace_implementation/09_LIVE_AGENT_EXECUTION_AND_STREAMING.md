@@ -14,6 +14,10 @@ Events include planning outcomes, validated task plans, scheduling, specialist d
 
 The live Supervisor handles greetings and capability help directly. Simple company directory lists and counts, and explicit project requirement, team and saved recommendation lists, go through authorized adapters without a planning model call. Other requests use the compact authorized capability catalog. Planner text cannot serve as a live result. If a model returns a direct answer or clarification without a validated plan, the Supervisor asks for more information using server-owned text. The registry, permissions, approval gates and event contracts continue to govern execution.
 
+Matching cards use the same company-scoped employee and profile data used during scoring. The response preserves the original XGBoost score. Reasons describe observed skill overlap and role matches. Count-only requests use the adapter's total and hide the record table in chat when a total is available.
+
+Explicit matching follow-ups use the conversation's verified checkpoint results. For example, rank employees, say “ok save that,” and review the save approval. After saving, “assign the first three” uses those saved recommendations and requires approval for any status change and each assignment. “Show the second employee” retrieves the selected employee through the Database Agent. These follow-ups use zero planning calls. A missing or ambiguous result prompts for clarification.
+
 ## Approvals and cancellation
 
 Apply orchestrator migration `0005_workspace_run_approvals` before starting the worker. Workspace runs can request approval for `database.create_project` when the conversation owner is a company owner, admin, or manager. Other existing Workspace capabilities remain available under their existing grants.

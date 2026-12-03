@@ -93,7 +93,8 @@ class PlanLimits:
             raise ValueError('Plan limits must be between 1 and 64.')
 
 
-def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_approvals=False):
+def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_approvals=False,
+                  verified_ranking=None):
     if len(plan.tasks) > limits.max_tasks:
         raise _reject('task_limit_exceeded', 'plan_task_count_within_limit')
     tasks = {task.task_id: task for task in plan.tasks}
@@ -203,11 +204,11 @@ def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_a
                 )
         if task.capability == 'matching.save_recommendations':
             ranking = task.references.get('ranking')
-            if (
-                ranking is None
-                or tasks[ranking.task_id].capability != 'matching.rank'
-                or ranking.field != 'structured_output'
-            ):
+            same_run = (ranking is not None and tasks[ranking.task_id].capability == 'matching.rank'
+                        and ranking.field == 'structured_output')
+            checkpoint = (verified_ranking is not None and not task.references
+                          and task.inputs.get('ranking') == verified_ranking)
+            if not (same_run or checkpoint):
                 raise _reject(
                     'verified_ranking_required',
                     'recommendations_must_reference_a_direct_matching_rank_result',

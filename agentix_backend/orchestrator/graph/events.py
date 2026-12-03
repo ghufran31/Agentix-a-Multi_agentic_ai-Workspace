@@ -5,6 +5,7 @@ from re import fullmatch
 from langgraph.types import Command
 
 from .console_contract import safe_task_error
+from .response_intent import count_request
 from orchestrator.core.database_capabilities import DATABASE_ADAPTER_CAPABILITIES
 from orchestrator.core.matching_capabilities import MATCHING_CAPABILITIES
 from orchestrator.core.project_capabilities import PROJECT_CAPABILITIES
@@ -89,7 +90,8 @@ def workspace_presentation(result):
                 if key in output}
     if capability == 'matching.rank':
         ranking = output.get('structured_output') or {}
-        fields = ('employee_id', 'employee_name', 'rank', 'model_score', 'matched_skills',
+        fields = ('employee_id', 'employee_name', 'employee_code', 'department_name', 'job_title',
+                  'experience_years', 'current_workload', 'rank', 'model_score', 'matched_skills',
                   'missing_skills', 'availability_status', 'explanation')
         return {'candidates': [{key: row[key] for key in fields if key in row}
                                for row in ranking.get('candidates', [])[:25]]}
@@ -131,6 +133,7 @@ def stream_execution(graph, data, config, context, execution_id, publish, *, wor
         })
 
     paused = False
+    count_only = False
     try:
         for mode, update in graph.stream(
             data, config, context=context, durability='sync', stream_mode=['updates', 'custom'],
@@ -150,6 +153,8 @@ def stream_execution(graph, data, config, context, execution_id, publish, *, wor
                          error_code=issues[0].code if issues else None)
                 elif node == 'validate' and not change['errors']:
                     emit('plan_validated', 'running', task_count=len(change['order']))
+                    count_only = (isinstance(data, dict) and len(change['order']) == 1
+                                  and count_request(data.get('request', '')))
                     if workspace_details and change.get('plan'):
                         emit('plan_summary', 'running', tasks=[
                             {'task_id': task.task_id, 'capability': task.capability,
@@ -179,8 +184,12 @@ def stream_execution(graph, data, config, context, execution_id, publish, *, wor
                              error_code=error['code'] if error else None,
                              **diagnostics)
                         if workspace_details and result.status == 'done':
+                            payload = workspace_result(result)
+                            presentation = workspace_presentation(result)
+                            if count_only and type(payload.get('total')) is int:
+                                presentation['count_only'] = True
                             emit('agent_result', 'done', result.task_id, capability=result.capability,
-                                 result=workspace_result(result), presentation=workspace_presentation(result),
+                                 result=payload, presentation=presentation,
                                  tools=workspace_tools(result))
         snapshot = graph.get_state(config)
         state = snapshot.values

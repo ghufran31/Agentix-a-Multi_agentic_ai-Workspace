@@ -19,6 +19,7 @@ from orchestrator.core.plan_validator import (
 from orchestrator.core.specialist_dispatch import (
     DispatchFailure, dispatch_real, validate_real_plan,
 )
+from .matching_followups import last_ranking
 
 
 def resolve_inputs(task, capability, prerequisites):
@@ -30,9 +31,11 @@ def resolve_inputs(task, capability, prerequisites):
 
 def begin_turn(state):
     history = {**state.get('previous_results', {}), **state.get('results', {})}
+    recent = state.get('recent_results', list(state.get('previous_results', {}).values()))
     return {
         'messages': Overwrite(state.get('messages', [])[-22:]),
         'previous_results': dict(list(history.items())[-20:]),
+        'recent_results': [*recent, *state.get('results', {}).values()][-20:],
         'results': Overwrite({}), 'pending_approvals': [], 'approval_records': {},
         'execution_summary': None, 'task_statuses': {}, 'order': (), 'ready': [],
     }
@@ -62,7 +65,10 @@ def initialize_turn(state, runtime, registry, limits, *, integrated, real, persi
             raw_plan = raw_plan.model_dump()
         plan = ExecutionPlan.model_validate(raw_plan)
         if real:
-            order = validate_real_plan(plan, registry, context, limits)
+            verified_ranking = None
+            if persistent and state.get('metadata', {}).get('checkpoint_ranking_save'):
+                verified_ranking, _ = last_ranking(state, state.get('project_id'))
+            order = validate_real_plan(plan, registry, context, limits, verified_ranking=verified_ranking)
         else:
             order = validate_plan(plan, registry, context, limits, allow_approvals=approvals)
     except ValidationError as exc:

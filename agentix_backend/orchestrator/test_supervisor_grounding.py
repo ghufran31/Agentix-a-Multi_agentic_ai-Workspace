@@ -53,13 +53,15 @@ class SupervisorGroundingTests(SimpleTestCase):
         self.planner.invoke.assert_not_called()
         dispatch.assert_called_once()
         self.assertEqual(dispatch.call_args.args[1], 'database.list_employees')
-        self.assertEqual(summary_sections(result['execution_summary']), ['Retrieved 0 of 0 employees.'])
+        self.assertEqual(summary_sections(result['execution_summary']), ['Total employees: 0.'])
 
     def test_project_list_lookup_uses_trusted_id(self):
         result = self.turn('Show requirements for project #12.', project_id=12)
         task = result['plan'].tasks[0]
         self.assertEqual((task.capability, task.inputs), ('project.list_requirements', {'project_id': 12}))
         self.assertIsNone(self.turn('Show requirements for project #12.', project_id=4)['plan'])
+        count = self.turn('How many requirements are there for project #12?', project_id=12)['plan'].tasks[0]
+        self.assertEqual(count.inputs, {'project_id': 12, 'limit': 1})
         self.planner.invoke.assert_not_called()
 
     def test_simple_directory_requests_distinguish_record_types(self):

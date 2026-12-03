@@ -1,5 +1,21 @@
 # Development log
 
+## 2026-12-03 — Rich matching results, follow-ups, and counts
+
+- Matching cards show real employee identity and profile fields from the
+  company-scoped ranking batches, with unchanged scores and factual
+  skill and role explanations.
+- Save, ordinal employee lookup and assignment follow-ups resolve verified
+  conversation checkpoints. Writes still pass through approval and receipt
+  checks. Assignment requires saved recommendations and reviews pending status
+  changes before employee assignments.
+- Count-only responses use the specialist's full total and omit the chat
+  table. Mixed or ordinary list requests continue to display their results.
+- Passed 74 focused backend tests on disposable PostgreSQL and 43 frontend
+  tests. Verified actual XGBoost scores, checkpoint reopen, separate human
+  approvals, and count-only response persistence. The production frontend
+  build passed with existing warnings. No live provider requests were made.
+
 ## 2026-12-03 — Supervisor selection and response grounding
 
 - Routed straightforward company and project record lookups through the

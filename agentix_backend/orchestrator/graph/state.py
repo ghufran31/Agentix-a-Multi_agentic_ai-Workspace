@@ -78,3 +78,4 @@ class PersistentState(IntegratedState):
     thread_id: str
     approval_records: dict[str, dict[str, JsonValue]]
     pending_request: dict[str, JsonValue] | None
+    recent_results: list[TaskResult]
