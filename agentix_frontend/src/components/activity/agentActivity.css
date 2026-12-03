@@ -44,8 +44,11 @@
 .aaw-progress { margin: .5rem 0; font-size: .73rem; font-weight: 600; }
 .aaw-progress > div { justify-content: space-between; flex-wrap: wrap; }
 .aaw-progress [role="status"] { color: var(--activity-muted); font-variant-numeric: tabular-nums; }
-.aaw-progress progress { width: 100%; height: .5rem; accent-color: var(--activity-accent); }
-.aaw-groups { display: grid; gap: .4rem; padding: 0; margin: 0; list-style: none; }
+.aaw-progress progress { display: block; width: 100%; height: .36rem; margin-top: .25rem; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--activity-border); }
+.aaw-progress progress::-webkit-progress-bar { background: var(--activity-border); }
+.aaw-progress progress::-webkit-progress-value { background: var(--activity-accent); border-radius: 999px; }
+.aaw-progress progress::-moz-progress-bar { background: var(--activity-accent); border-radius: 999px; }
+.aaw-groups { display: grid; gap: .2rem; padding: 0 0 0 .65rem; margin: .45rem 0 0 .45rem; list-style: none; border-inline-start: 1px solid var(--activity-border); }
 .aaw-parallel {
   display: grid;
   gap: .5rem;
@@ -56,12 +59,13 @@
 
 .aaw-task {
   --activity-state: var(--activity-muted);
-  border: 1px solid var(--activity-border);
-  border-radius: .85rem;
-  background: hsl(var(--card));
+  position: relative;
+  border-radius: .65rem;
   padding: .4rem .55rem;
 }
-.aaw-task[data-selected="true"] { border-color: var(--activity-accent); }
+.aaw-task::before { content: ""; position: absolute; inset-inline-start: -.875rem; top: .9rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--activity-state); }
+.aaw-parallel .aaw-task::before { display: none; }
+.aaw-task:hover, .aaw-task[data-selected="true"] { background: color-mix(in srgb, var(--activity-accent) 8%, transparent); }
 .aaw-task[data-status="running"], .aaw-task[data-status="waiting_approval"] { --activity-state: var(--activity-accent); }
 .aaw-task[data-status="completed"] { --activity-state: #157450; }
 .aaw-task[data-status="failed"] { --activity-state: #a92943; }
@@ -75,7 +79,7 @@
 .aaw-task h3 { margin: .25rem 0 0; font-size: .8rem; font-weight: 680; }
 .aaw-meta { flex-wrap: wrap; color: var(--activity-muted); font-size: .71rem; margin-top: .2rem; }
 .aaw-task .aaw-error { color: var(--activity-state); white-space: pre-wrap; }
-.aaw-details { border-top: 1px solid var(--activity-border); margin-top: .3rem; padding-top: .23rem; }
+.aaw-details { margin-top: .35rem; }
 .aaw-agent-icon { width: 1.65rem; height: 1.65rem; }
 .aaw-details summary { cursor: pointer; color: var(--activity-accent); font-size: .75rem; font-weight: 650; }
 .aaw-details ul { padding: 0; list-style: none; }

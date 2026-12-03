@@ -41,10 +41,10 @@
   position: relative;
   min-height: 244px;
   flex: 1 1 auto;
-  background: radial-gradient(ellipse at 50% 35%, #f2f5f8 10%, #dfe7ef 76%);
+  background: radial-gradient(ellipse at 50% 35%, #f7f5fc 10%, #e6e4ef 76%);
 }
-.living-office[data-embedded="true"] .office-stage { min-height: 0; }
-.dark .office-stage { background: radial-gradient(ellipse at 50% 35%, #263548 10%, #121a29 78%); }
+.living-office[data-embedded="true"], .living-office[data-embedded="true"] .office-stage { min-height: 0; }
+.dark .office-stage { background: radial-gradient(ellipse at 50% 35%, #302c42 10%, #191723 78%); }
 .office-camera-actions { position: absolute; z-index: 13; right: .65rem; bottom: .62rem; justify-content: flex-end; }
 .office-projected-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .office-projected-agent, .office-projected-room { position: absolute; top: 0; left: 0; transform: translateX(-999px); }
@@ -58,7 +58,7 @@
   box-shadow: 0 2px 8px #202c4931; border: 1px solid var(--office-edge);
   border-radius: 999px; padding: 4px 7px; cursor: pointer;
 }
-.office-agent-tag[aria-pressed="true"] { border-color: #5a8ee8; }
+.office-agent-tag[aria-pressed="true"] { border-color: var(--aw-accent, #7360bf); }
 .office-agent-tag > span { width: 6px; height: 6px; border-radius: 50%; }
 .office-room-tag {
   display: block; border-radius: 5px; padding: 3px 5px;
@@ -96,12 +96,12 @@
 }
 .office-roster button[aria-pressed="true"] { border-color: #5980d9; }
 .office-roster-status { margin-left: auto; font-size: .68rem; color: var(--office-muted); }
-.office-mobile-roster { display: none; }
+.office-agent-roster { position: absolute; z-index: 13; bottom: .62rem; left: .65rem; max-width: calc(100% - 1.3rem); font-size: .72rem; color: var(--office-ink); }
+.office-agent-roster summary { width: fit-content; padding: .35rem .55rem; border-radius: .5rem; cursor: pointer; background: var(--office-panel); }
+.office-agent-roster .office-roster { padding: .35rem; max-height: 140px; overflow: auto; background: var(--office-panel); border-radius: .5rem; margin: 0 0 .3rem; }
+.office-agent-roster[open] { display: flex; flex-direction: column-reverse; }
 @media (max-width: 640px) {
   .office-stage { min-height: 215px; }
   .office-projected-labels { display: none; }
-  .office-mobile-roster { display: block; padding: .42rem .7rem; font-size: .75rem; }
-  .office-mobile-roster summary { cursor: pointer; }
-  .office-mobile-roster[open] { max-height: 126px; overflow: auto; }
   .office-agent-details { bottom: 4.5rem; }
 }

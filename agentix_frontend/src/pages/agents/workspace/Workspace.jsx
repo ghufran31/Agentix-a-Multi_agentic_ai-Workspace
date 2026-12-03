@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import {
   ArrowDown, ArrowRight, ArrowUp, Building2, ChevronDown, CircleHelp, Copy,
-  LayoutGrid, MessageSquare, Mic, Moon, PanelLeftClose,
-  PanelRightClose, Paperclip, Plus, RotateCcw, Search, Settings, Sparkles,
+  LayoutGrid, MessageSquare, Moon, PanelLeftClose,
+  PanelRightClose, Plus, RotateCcw, Search, Settings, Sparkles,
   Pencil, Square, Sun, Trash2, UserRound,
 } from "lucide-react"
 import { useActiveCompany } from "@/api/companies"
@@ -82,14 +82,14 @@ function WorkspaceHeader({ onSearch, onToggleHistory, onToggleActivity, historyO
   )
 }
 
-function ConversationHistory({ conversations, activeId, filter, setFilter, searchRef, onSelect, onNew, onClose, onRename, onDelete, controls, demo }) {
+function ConversationHistory({ conversations, activeId, filter, setFilter, searchRef, onSelect, onNew, onClose, onRename, onDelete, controls, demo, open }) {
   const [edit, setEdit] = useState(null)
   const [remove, setRemove] = useState(null)
   const [titleDraft, setTitleDraft] = useState("")
   const { list, busy, available } = controls
   const visible = conversations.filter((conversation) => conversation.title.toLowerCase().includes(filter.trim().toLowerCase()))
   return (
-    <aside id="aw-history" className="aw-history" aria-label="Conversation history">
+    <aside id="aw-history" className="aw-history" aria-label="Conversation history" inert={!open} aria-hidden={!open}>
       <div className="aw-history-top">
         <span>Conversations</span>
         <IconButton label="Close conversation history" icon={PanelLeftClose} onClick={onClose} />
@@ -152,10 +152,10 @@ function ExecutionSummary({ tasks = [] }) {
   )
 }
 
-function ChatMessage({ message, tasks, onCopy, demo }) {
+function ChatMessage({ message, tasks, onCopy, demo, streaming }) {
   const isUser = message.role === "user"
   return (
-    <article className={`aw-message ${isUser ? "aw-message-user" : "aw-message-supervisor"}`}>
+    <article className={`aw-message ${isUser ? "aw-message-user" : "aw-message-supervisor"}`} data-streaming={streaming || undefined}>
       {!isUser && <span className="aw-message-mark"><Sparkles size={16} aria-hidden="true" /></span>}
       <div>
         {!isUser && <div className="aw-message-author">Supervisor {demo && <span>Demo</span>}</div>}
@@ -216,7 +216,7 @@ function SupervisorChat({ conversation, run, onSend, onStop, controls, demo, app
         {controls.messages.isError && <button type="button" className="aw-history-entry" onClick={() => controls.messages.refetch()}>Retry loading messages</button>}
         {conversation && controls.messages.isPending && <p role="status">Loading messages…</p>}
         {messages.length ? messages.map((message, index) => (
-          <ChatMessage key={message.id} message={message} tasks={index === messages.length - 1 && !running ? tasks : undefined} onCopy={copy} demo={demo} />
+          <ChatMessage key={message.id} message={message} tasks={index === messages.length - 1 && !running ? tasks : undefined} onCopy={copy} demo={demo} streaming={running && message.role === "assistant" && index === messages.length - 1 && Boolean(run?.response)} />
         )) : (!conversation || controls.messages.isSuccess) && (
           <div className="aw-welcome">
             <span className="aw-welcome-mark"><Sparkles size={24} aria-hidden="true" /></span>
@@ -241,8 +241,7 @@ function SupervisorChat({ conversation, run, onSend, onStop, controls, demo, app
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) send(event)
           }} />
           <div className="aw-composer-actions">
-            <span title="Attachments are unavailable"><IconButton label="Attachments unavailable" icon={Paperclip} disabled /></span>
-            <span title="Voice input is unavailable"><IconButton label="Voice input unavailable" icon={Mic} disabled /></span>
+            <span className="aw-composer-hint">Enter to send <span aria-hidden="true">·</span> Shift+Enter for a new line</span>
             <span className="aw-composer-spacer" />
             {running ? <button className="aw-send" type="button" onClick={onStop} disabled={controls.busy || !controls.executionReady || run.status === "cancelling"} aria-label={demo ? "Stop demo execution" : "Cancel workflow"} title={demo ? "Stop demo execution" : "Cancel workflow"}><Square size={15} fill="currentColor" /></button>
               : <button className="aw-send" type="submit" disabled={!draft.trim() || controls.busy || !controls.available || !controls.executionReady} aria-label="Send message" title="Send message"><ArrowUp size={18} /></button>}
@@ -262,7 +261,7 @@ export function Workspace({ office, activity, conversations = [], activeConversa
   const [historyOpen, setHistoryOpen] = useState(() => typeof window !== "undefined" && window.matchMedia(wideLayout).matches)
   const [activityOpen, setActivityOpen] = useState(true)
 
-  const [panelWidth, setPanelWidth] = useState(40)
+  const [panelWidth, setPanelWidth] = useState(34)
   const searchRef = useRef(null)
   const layoutRef = useRef(null)
   const focusSearch = useRef(false)
@@ -309,14 +308,14 @@ export function Workspace({ office, activity, conversations = [], activeConversa
         </div>
       </div>
       <div className="aw-layout" data-history={historyOpen} data-activity={activityOpen} style={{ "--aw-panel-width": `${panelWidth}%` }} ref={layoutRef}>
-        {historyOpen && <ConversationHistory conversations={conversations} activeId={activeConversation?.id} filter={filter} setFilter={setFilter} searchRef={searchRef} onSelect={(id) => {
+        <ConversationHistory open={historyOpen} conversations={conversations} activeId={activeConversation?.id} filter={filter} setFilter={setFilter} searchRef={searchRef} onSelect={(id) => {
           onSelectConversation(id)
           closeCompactHistory()
         }} onNew={() => {
           onNewConversation()
           setFilter("")
           closeCompactHistory()
-        }} onClose={() => setHistoryOpen(false)} onRename={onRenameConversation} onDelete={onDeleteConversation} controls={historyControls} demo={demo} />}
+        }} onClose={() => setHistoryOpen(false)} onRename={onRenameConversation} onDelete={onDeleteConversation} controls={historyControls} demo={demo} />
         <main className="aw-center">
           <section className="aw-pane aw-chat" aria-labelledby="aw-chat-title">
             <header className="aw-pane-heading"><h2 id="aw-chat-title"><Sparkles size={17} /> Supervisor Chat</h2></header>
@@ -326,9 +325,12 @@ export function Workspace({ office, activity, conversations = [], activeConversa
         </main>
         {activityOpen && <div className="aw-splitter" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Resize office and activity" aria-controls="aw-right-panel" aria-valuemin={30} aria-valuemax={52} aria-valuenow={Math.round(panelWidth)} aria-valuetext={`${Math.round(panelWidth)} percent`} onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId)
+          layoutRef.current.dataset.resizing = "true"
           resize(event)
         }} onPointerMove={(event) => {
           if (event.currentTarget.hasPointerCapture(event.pointerId)) resize(event)
+        }} onLostPointerCapture={() => {
+          delete layoutRef.current.dataset.resizing
         }} onKeyDown={(event) => {
           const adjustment = { ArrowLeft: 3, ArrowRight: -3, Home: -100, End: 100 }[event.key]
           if (adjustment === undefined) return

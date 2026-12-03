@@ -182,8 +182,7 @@ def observe_execution(state, errors, *, mode='mock'):
     ]
     if mode == 'real':
         lines = [f'Specialist run {status}: {len(completed)} completed, '
-                 f'{len(failed)} failed, {len(blocked)} blocked.',
-                 f'Goal: {plan.goal}']
+                 f'{len(failed)} failed, {len(blocked)} blocked.']
         for result in completed:
             if result.capability == 'rag.answer' and result.output:
                 lines.append(result.output['answer'])
@@ -197,8 +196,7 @@ def observe_execution(state, errors, *, mode='mock'):
         if create_outputs:
             created = create_outputs[0]
             lines.append(
-                f"Project saved: {created.get('name', 'Unknown')} "
-                f"(ID {created.get('project_id')})."
+                f"Project saved: {created['name']} (ID {created['project_id']})."
             )
             if created.get('deadline'):
                 lines.append(f"Deadline: {created['deadline']}.")

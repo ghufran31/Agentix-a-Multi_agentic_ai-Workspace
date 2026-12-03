@@ -82,6 +82,7 @@ export function LivingOffice({ agents = [], run, selectedAgent, onSelectAgent, e
   const chosenStatus = chosen ? officeAgentStatus(run, chosen.id) : "idle"
   const labels = [...ROOM_LABELS, ...officeRoster(agents).filter(spot => spot.agent).map(({ agent, x, z }) => ({
     id: agent.id, position: [x, 1.68, z - 0.15], agent,
+    text: agent.id === "matching" ? "Matching" : agent.name.replace(/ Agent$/i, ""),
   }))]
 
   useEffect(() => {
@@ -175,7 +176,7 @@ export function LivingOffice({ agents = [], run, selectedAgent, onSelectAgent, e
                 }}>
                   {agent ? <button type="button" className="office-agent-tag" aria-pressed={selectedAgent === id}
                     aria-label={`${agent.name}, ${statusLabel(status)}`} onClick={() => onSelectAgent(id)}>
-                    <span style={{ backgroundColor: statusColor(status) }} />{agent.name.replace(/ Agent$/i, "")}
+                    <span style={{ backgroundColor: statusColor(status) }} />{text}
                   </button> : <span className="office-room-tag">{text}</span>}
                 </div>
               )
@@ -193,7 +194,7 @@ export function LivingOffice({ agents = [], run, selectedAgent, onSelectAgent, e
           {contextLost && <OfficeFallback recovering onRetry={restartScene}>{roster}</OfficeFallback>}
         </SceneBoundary>
       </div>
-      <details className="office-mobile-roster"><summary>Inspect agents</summary>{roster}</details>
+      <details className="office-agent-roster"><summary>Agent roster</summary>{roster}</details>
       {chosen && <aside className="office-agent-details" aria-label="Selected agent">
         <div><strong>{chosen.name}</strong><button type="button" onClick={() => onSelectAgent(null)} aria-label="Close agent details">×</button></div>
         <p>{chosen.role} · {statusLabel(chosenStatus)}</p>

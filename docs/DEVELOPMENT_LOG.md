@@ -1,5 +1,35 @@
 # Development log
 
+## 2026-12-03 — Supervisor selection and response grounding
+
+- Routed straightforward company and project record lookups through the
+  authorized adapters without a planning call. Kept all 56 capabilities
+  available through the existing registry and authorization rules.
+- Prevented unexecuted planner prose from being published as live results.
+  Bound omitted project IDs for read tasks from trusted context while rejecting
+  mismatches and leaving write targets subject to existing validation.
+- Extended streamed summaries with returned counts, record identifiers and
+  mutation receipts. The frontend and event contracts were preserved.
+- Passed 82 focused tests with disposable PostgreSQL and mocked providers.
+  The real department adapter verified company isolation, ordered response
+  deltas and the persisted message. No live provider requests were made.
+
+## 2026-12-03 — AI Workspace visual refinement
+
+- Refined the chat, floating composer, conversation sidebar, rich results,
+  approval presentation, and execution timeline in both themes.
+- Adjusted office lighting and framing. Projected labels prioritize selected
+  and active characters, avoid collisions, and fall back to an accessible
+  agent roster when space is tight. Fixed a minimum-height rule that clipped
+  the canvas and camera controls inside the desktop panel.
+- All 41 frontend tests passed, including capability renderer coverage,
+  WebSocket replay, approvals, office navigation, and label placement. Lint
+  and the production build completed with existing warnings.
+- Reviewed the actual Workspace components in local Chrome using the built-in
+  synthetic demo. Checked both themes, sidebar collapse, keyboard panel
+  resizing, office fullscreen, and the completed four-task timeline. Live
+  provider calls and production data were outside this visual verification.
+
 ## 2026-12-03 — Rich Workspace responses
 
 Supervisor chat renders typed result views for all 56 registered capabilities.

@@ -29,6 +29,57 @@ from orchestrator.core.supervisor_routing import (
 PROMPT = Path(__file__).resolve().parents[1] / 'prompts' / 'supervisor.md'
 logger = logging.getLogger(__name__)
 GREETING = re.compile(r'(?:hi|hello|hey)(?: there)?[.!?\s]*', re.IGNORECASE)
+CAPABILITY_HELP = re.compile(r'(?:help|what can you do|how can you help)[.!?\s]*', re.IGNORECASE)
+SIMPLE_LIST = re.compile(
+    r'(?:please\s+)?(?:list|show(?: me)?|display|count|how many)\s+'
+    r'(?:(?:all|my|our|the)\s+)?'
+    r'(projects|employees|departments|skills|ai agents|employee skill assignments)'
+    r'(?:\s+(?:are there|(?:do we|do i) have|in (?:my|our|the) company))?[.!?\s]*',
+    re.IGNORECASE,
+)
+LIST_CAPABILITIES = {
+    'projects': 'database.list_projects',
+    'employees': 'database.list_employees',
+    'departments': 'database.list_departments',
+    'skills': 'database.list_skills',
+    'ai agents': 'database.list_ai_agents',
+    'employee skill assignments': 'database.list_employee_skills',
+}
+PROJECT_READ = re.compile(
+    r'(?:please\s+)?(?:list|show(?: me)?)\s+'
+    r'(?:the\s+)?(requirements|team members|saved recommendations)\s+'
+    r'(?:for|of)\s+project(?:\s+id)?\s*#?\s*([0-9]{1,19})[.!?\s]*',
+    re.IGNORECASE,
+)
+PROJECT_LIST_CAPABILITIES = {
+    'requirements': 'project.list_requirements',
+    'team members': 'project.list_team_members',
+    'saved recommendations': 'matching.list_recommendations',
+}
+
+
+def simple_read_decision(request, visible, project_id):
+    inputs = {}
+    if match := SIMPLE_LIST.fullmatch(request):
+        resource = match[1].lower()
+        capability = LIST_CAPABILITIES[resource]
+    elif match := PROJECT_READ.fullmatch(request):
+        resource = match[1].lower()
+        capability = PROJECT_LIST_CAPABILITIES[resource]
+        if capability in visible and (type(project_id) is not int or project_id != int(match[2]) or project_id <= 0):
+            return PlannerDecision(outcome='clarification', response='Which authorized project should I use?')
+        inputs = {'project_id': project_id}
+    else:
+        return None
+    if capability not in visible:
+        return PlannerDecision(outcome='unsupported', response='This lookup is unavailable in your workspace.')
+    return PlannerDecision(
+        outcome='plan', response='I’ll look up the records in your workspace.',
+        plan=ExecutionPlan(goal=request, tasks=[{
+            'task_id': 'lookup', 'capability': capability, 'description': f'Look up {resource}.',
+            'inputs': inputs,
+        }]),
+    )
 
 
 def compact_json(value):
@@ -42,8 +93,10 @@ def capability_context(visible, request):
         return {word.removesuffix('s') for word in re.findall(r'[a-z]+', value.lower())}
 
     terms = words(request)
-    ranked = sorted(visible, key=lambda name: len(words(name) & terms), reverse=True)
-    detailed = {name for name in ranked[:8] if words(name) & terms}
+    ranked = sorted(
+        visible, key=lambda name: len(words(name.partition('.')[2]) & terms), reverse=True,
+    )
+    detailed = {name for name in ranked[:8] if words(name.partition('.')[2]) & terms}
     entries = []
     for name, (_, cap) in visible.items():
         schema = cap.input_schema.model_json_schema()
@@ -273,6 +326,12 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
         elif GREETING.fullmatch(request):
             decision = PlannerDecision(outcome='direct_response', response='Hello! How can I help with your workspace?')
             pending_update = state.get('pending_request')
+        elif CAPABILITY_HELP.fullmatch(request):
+            decision = PlannerDecision(
+                outcome='direct_response',
+                response='Ask me to look up workspace records, prepare a plan, or use a specialist available to you.',
+            )
+            pending_update = state.get('pending_request')
         else:
             visible = registry.visible(context, allow_approvals=allow_approvals)
             if capability_filter is not None:
@@ -340,6 +399,8 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             try:
                 if remember_request and request.casefold().rstrip('.!') in RESET_REQUESTS:
                     decision = PlannerDecision(outcome='direct_response', response='Pending request cleared.')
+                elif capability_filter is not None and (lookup := simple_read_decision(request, visible, project_id)):
+                    decision = lookup
                 elif workflow and (requested_deadline is None or invalid_deadline):
                     decision = PlannerDecision(
                         outcome='clarification',
@@ -395,6 +456,11 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                         decision = PlannerDecision.model_validate(
                             parsed.model_dump() if isinstance(parsed, PlannerDecision) else parsed
                         )
+                        if capability_filter is not None and decision.outcome == 'unsupported':
+                            decision = PlannerDecision(
+                                outcome='unsupported',
+                                response='That request is unavailable through the authorized workspace tools.',
+                            )
                     if (workflow and decision.outcome == 'clarification'
                             and re.search(r'\b(?:approv\w*|confirm\w*|deadline)\b',
                                           decision.response, re.IGNORECASE)):
@@ -407,9 +473,24 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                                 ),
                             ),
                         )
+                    elif capability_filter is not None and decision.outcome in {'direct_response', 'clarification'}:
+                        decision = PlannerDecision(
+                            outcome='clarification',
+                            response='What workspace record or action should I use, and are there any filters or IDs to apply?',
+                        )
                 if decision.plan is not None:
                     stage = 'plan_validation'
                     plan = _bind_deadline_inputs(decision.plan, requested_deadline)
+                    if capability_filter is not None:
+                        if type(project_id) is int and project_id > 0:
+                            plan = plan.model_copy(update={'tasks': [
+                                task.model_copy(update={'inputs': {**task.inputs, 'project_id': project_id}})
+                                if task.capability in PROJECT_ID_CAPABILITIES
+                                and task.capability in visible and not visible[task.capability][1].approval_required
+                                and 'project_id' not in task.inputs and 'project_id' not in task.references
+                                else task for task in plan.tasks
+                            ]})
+                        decision = decision.model_copy(update={'response': 'I’ll run the validated workspace tasks.'})
                     decision = decision.model_copy(update={'plan': plan})
                     validate_plan(decision.plan, registry, context, limits, require_mock=False,
                                   allow_approvals=allow_approvals)

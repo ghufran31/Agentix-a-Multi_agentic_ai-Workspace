@@ -10,7 +10,9 @@ Subscribe to `/ws/chat/` with `conversation_id` and optional `after_event_id`. K
 
 Set `ack_replay: true` on a subscription to receive `chat.replay_complete` after the final backlog page. The frontend waits for this acknowledgement before enabling actions for the selected conversation.
 
-Events include planning outcomes, validated task plans, scheduling, specialist dispatch, bounded result summaries, response deltas and a final outcome. Parallel events use the same ordered journal. Tool activity covers capability dispatch. Raw tool payloads and private reasoning are excluded. The worker builds a brief summary directly from validated specialist results and streams it in word batches through `response.delta`. It includes key findings, failed or blocked tasks, and a follow-up when relevant. No extra provider call is needed. Detailed results stay in Agent Activity. Direct answers use the validated planner response.
+Events include planning outcomes, validated task plans, scheduling, specialist dispatch, bounded result summaries, response deltas and a final outcome. Parallel events use the same ordered journal. Tool activity covers capability dispatch. Raw tool payloads and private reasoning are excluded. The worker summarizes validated specialist results and streams the summary in word batches through `response.delta`. It uses returned counts, record identifiers, mutation outcomes and key findings, and reports failed or blocked work. Detailed results stay in Agent Activity.
+
+The live Supervisor handles greetings and capability help directly. Simple company directory lists and counts, and explicit project requirement, team and saved recommendation lists, go through authorized adapters without a planning model call. Other requests use the compact authorized capability catalog. Planner text cannot serve as a live result. If a model returns a direct answer or clarification without a validated plan, the Supervisor asks for more information using server-owned text. The registry, permissions, approval gates and event contracts continue to govern execution.
 
 ## Approvals and cancellation
 

@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from threading import Barrier
 
@@ -78,7 +79,7 @@ class ProjectLookupConversationTests(TransactionTestCase):
         self.assertEqual(lookup.output['execution_results'][0]['data']['project']['id'], self.project.pk)
         self.assertIn('agent_completed', [event['type'] for event in events])
         evidence = self.planner.invoke.call_args.args[0][-2].content
-        self.assertIn(f'"project_id": {self.project.pk}', evidence)
+        self.assertEqual(json.loads(evidence.split('\n', 1)[1])['project_id'], self.project.pk)
 
     def test_foreign_and_unknown_project_ids_are_denied_before_planning(self):
         for project_id in (self.foreign.pk, self.foreign.pk + 100):

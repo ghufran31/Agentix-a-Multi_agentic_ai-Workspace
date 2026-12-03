@@ -1,6 +1,6 @@
 import { Vector3 } from "three"
 
-export const OFFICE_CAMERA_POSITION = [23, 22, 24]
+export const OFFICE_CAMERA_POSITION = [21, 24, 25]
 export const OFFICE_TARGET = [0, 1.18, 0]
 
 // Includes the floor slab, glazing, furniture and the tops of name tags.

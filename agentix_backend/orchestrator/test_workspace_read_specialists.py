@@ -3,17 +3,19 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
 from langchain_core.messages import AIMessage
 
 from companies.models import Company, CompanyUser
 from integrations.google_oauth import GMAIL_READ
+from workforce.models import Department
 from .graph.checkpoints import memory_checkpoints
 from .graph.conversations import SupervisorConversations
 from .models import WorkspaceConversation
 from .workspace_runs import claim_next_run, enqueue_run, execute_claimed_run
 
 
+@override_settings(CHANNEL_LAYERS={'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}})
 class WorkspaceReadSpecialistTests(TransactionTestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user(username='read-specialist-owner')
@@ -41,6 +43,28 @@ class WorkspaceReadSpecialistTests(TransactionTestCase):
             execute_claimed_run(claim_next_run())
         run.refresh_from_db()
         return run.events.order_by('id')
+
+    def test_department_list_reads_real_company_rows_without_planning_call(self):
+        Department.objects.create(company=self.company, name='Synthetic department')
+        foreign_owner = get_user_model().objects.create_user(username='foreign-department-owner')
+        foreign_company = Company.objects.create(name='Other company', created_by_user=foreign_owner)
+        Department.objects.create(company=foreign_company, name='Outside scope')
+        run, _ = enqueue_run(self.chat.pk, uuid4(), 'List departments.')
+        with (
+            patch('orchestrator.workspace_runs.open_postgres_checkpoints',
+                  return_value=nullcontext(memory_checkpoints())),
+            patch('orchestrator.graph.planner.get_llm') as provider,
+        ):
+            execute_claimed_run(claim_next_run())
+        provider.assert_not_called()
+        delivered = run.events.get(event_type='agent_result').data
+        self.assertEqual(delivered['capability'], 'database.list_departments')
+        self.assertEqual(delivered['result']['total'], 1)
+        self.assertEqual([row['name'] for row in delivered['result']['departments']], ['Synthetic department'])
+        persisted = self.chat.messages.get(role='assistant').content
+        self.assertEqual(persisted, 'Retrieved 1 of 1 departments.')
+        self.assertEqual(''.join(run.events.filter(event_type='response.delta').order_by('id')
+                                 .values_list('data__text', flat=True)), persisted)
 
     @patch('orchestrator.core.gmail_agent.access_token', return_value='synthetic-token')
     @patch('orchestrator.core.gmail_agent._request', return_value={

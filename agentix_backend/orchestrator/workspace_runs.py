@@ -209,6 +209,47 @@ def short_finding(value):
     return text if len(text) <= 180 else text[:179].rstrip() + '…'
 
 
+LIST_RESULTS = {
+    'projects': 'projects', 'employees': 'employees', 'departments': 'departments',
+    'skills': 'skills', 'agents': 'AI agents', 'assignments': 'employee skill assignments',
+    'recommendations': 'saved recommendations', 'requirements': 'project requirements',
+    'members': 'project team assignments',
+}
+RECORD_RESULTS = {
+    'project': 'project', 'employee': 'employee', 'department': 'department',
+    'skill': 'skill', 'ai_agent': 'AI agent', 'profile': 'employee profile',
+    'assignment': 'employee skill assignment', 'recommendation': 'recommendation',
+    'requirement': 'project requirement',
+}
+DELETED_RESULTS = {
+    'project_id': 'project', 'employee_id': 'employee', 'department_id': 'department',
+    'skill_id': 'skill', 'ai_agent_id': 'AI agent', 'employee_skill_id': 'employee skill assignment',
+    'requirement_id': 'project requirement', 'project_member_id': 'project team assignment',
+}
+RECORD_ACTIONS = {'get': 'Retrieved', 'create': 'Created', 'update': 'Updated', 'assign': 'Created'}
+
+
+def record_finding(capability, result):
+    if type(result.get('total')) is int:
+        for field, label in LIST_RESULTS.items():
+            if isinstance(result.get(field), list):
+                return f"Retrieved {len(result[field])} of {result['total']} {label}."
+    if result.get('deleted') is True or result.get('removed') is True:
+        for field, label in reversed(DELETED_RESULTS.items()):
+            if type(result.get(field)) is int:
+                if capability == 'database.delete_employee_profile':
+                    return f"Deleted the profile for employee #{result[field]}."
+                return f"Removed {label} #{result[field]}."
+    action = RECORD_ACTIONS.get(capability.partition('.')[2].partition('_')[0])
+    if action:
+        for field, label in RECORD_RESULTS.items():
+            row = result.get(field)
+            if isinstance(row, dict) and type(row.get('id')) is int:
+                name = short_finding(row.get('name'))
+                return f"{action} {label} #{row['id']}" + (f" ({name})." if name else '.')
+    return None
+
+
 def completed_finding(task):
     output = task.output
     result = workspace_result(task)
@@ -231,18 +272,6 @@ def completed_finding(task):
         if proposal.get('outcome') == 'specification':
             return f'Prepared an updated project plan{subject}; no project data was changed.'
         return f'Project analysis{subject} needs clarification; no project data was changed.'
-    if task.capability == 'project.list_requirements':
-        return f"Retrieved {len(result.get('requirements', []))} of {result.get('total', 0)} project requirements."
-    if task.capability == 'project.get_requirement':
-        return f"Retrieved project requirement #{result['requirement']['id']}."
-    if task.capability == 'project.list_team_members':
-        return f"Retrieved {len(result.get('members', []))} of {result.get('total', 0)} project team assignments."
-    if task.capability == 'project.create_requirement':
-        return f"Project requirement #{result['requirement']['id']} was created."
-    if task.capability == 'project.update_requirement':
-        return f"Project requirement #{result['requirement']['id']} was updated."
-    if task.capability == 'project.delete_requirement':
-        return f"Project requirement #{result['requirement_id']} was deleted."
     if task.capability == 'matching.rank':
         ranking = output.get('structured_output', {})
         ranked = ranking.get('candidates', [])
@@ -273,7 +302,22 @@ def completed_finding(task):
     if task.capability == 'gmail.summarize':
         excerpt = short_finding(output.get('summary'))
         return f'Gmail message summary: {excerpt}' if excerpt else 'The Gmail message contained no text to summarize.'
-    return f"Completed {task.capability}."
+    if task.capability == 'gmail.compose':
+        return 'Prepared a Gmail draft.'
+    if task.capability == 'gmail.resolve_employees':
+        return f"Resolved {len(output.get('addresses', []))} employee email addresses."
+    if task.capability == 'gmail.send' and output.get('message_id'):
+        return ('Confirmed the previously recorded Gmail delivery.' if output.get('recovered')
+                else 'Gmail reported that the message was sent.')
+    if task.capability == 'matching.save_recommendations' and type(result.get('saved_count')) is int:
+        return f"Saved {result['saved_count']} recommendations for project #{result['project_id']}."
+    if task.capability == 'matching.assign_project_member' and 'project_member_id' in result:
+        return f"Created team assignment #{result['project_member_id']} for project #{result['project_id']}."
+    if task.capability == 'matching.update_recommendation_status':
+        recommendation = result['recommendation']
+        return f"Updated recommendation #{recommendation['id']} to {recommendation['status']}."
+    finding = record_finding(task.capability, result)
+    return finding or f"{task.capability} returned no displayable result."
 
 
 def summary_sections(summary):
