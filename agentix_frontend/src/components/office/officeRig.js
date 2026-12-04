@@ -20,6 +20,12 @@ export function makeRig(source) {
   return { scene, bones, hipHeight, aim: new Vector3(), initial: new Vector3(), parent: new Quaternion(), delta: new Quaternion() }
 }
 
+export function handAttachmentScale(hand) {
+  // The GLB skeleton uses different units from the scene geometry.
+  const scale = hand.getWorldScale(new Vector3())
+  return scale.set(1 / scale.x, 1 / scale.y, 1 / scale.z)
+}
+
 export function pointBone(rig, name, x, y, z) {
   const entry = rig.bones.get(name)
   if (!entry) return

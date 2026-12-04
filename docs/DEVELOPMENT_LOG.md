@@ -1,5 +1,22 @@
 # Development log
 
+## 2026-12-04 — Frosted office name tags
+
+- Floating agent names reuse the shared glass style with a darker translucent
+  tint for contrast in dark mode. The label placement test passed. Chrome
+  verified the glass and status indicators in both themes and workspace modes.
+
+## 2026-12-04 — Coffee mug rendering fix
+
+- Reproduced the oversized beige object with the shipped character rigs. The
+  hand bone inherited a roughly 100× scale, which enlarged both the mug
+  geometry and its grip offset. The attachment now compensates for that scale
+  while following the animated hand.
+- All 12 focused office tests passed, including character and mug bounds
+  sampled across every clip on all four GLBs. Chrome verified the coffee pose
+  in normal and immersive viewport fullscreen, plus walking, meetings, lounge
+  visits, and the return to desk typing with synthetic execution state.
+
 ## 2026-12-04 — Autonomous office activity
 
 - Idle characters now choose walk timings and shared visits locally. Meeting

@@ -4,7 +4,7 @@ import { createPortal, useFrame, useThree } from "@react-three/fiber"
 import { AnimationMixer, LoopOnce } from "three"
 import { officeClips } from "./officeClips"
 import { characterClip, CHAIR_FRONT, makePedestrian, WALK_SPEED } from "./officeMotion"
-import { makeRig } from "./officeRig"
+import { handAttachmentScale, makeRig } from "./officeRig"
 import { statusColor } from "./officeState"
 
 function makePlayback(source) {
@@ -18,7 +18,8 @@ function makePlayback(source) {
     }
     return [name, action]
   }))
-  return { scene, mixer, actions, hand: bones.get("Hand.R").bone }
+  const hand = bones.get("Hand.R").bone
+  return { scene, mixer, actions, hand, attachmentScale: handAttachmentScale(hand) }
 }
 
 function selectClip(playback, animation, clip, reduced) {
@@ -105,10 +106,12 @@ export function OfficeCharacter({ spot, ordinal, status, selected, onSelect, mot
       <group ref={group} position={[spot.x, 0, spot.z + CHAIR_FRONT]}>
         <primitive object={playback.scene} onClick={event => { event.stopPropagation(); onSelect(spot.agent.id) }} />
         {spot.agent.id === "matching" && createPortal(
-          <mesh ref={mug} visible={false} position={[0, 0.08, 0.035]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.044, 0.037, 0.09, 10]} />
-            <meshStandardMaterial color="#ead9bf" />
-          </mesh>, playback.hand,
+          <group scale={playback.attachmentScale}>
+            <mesh ref={mug} visible={false} position={[0, 0.08, 0.035]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.044, 0.037, 0.09, 10]} />
+              <meshStandardMaterial color="#ead9bf" />
+            </mesh>
+          </group>, playback.hand,
         )}
         {selected && <mesh position={[0, 0.045, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[0.38, 0.46, 32]} />

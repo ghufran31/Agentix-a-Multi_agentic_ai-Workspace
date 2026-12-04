@@ -54,11 +54,12 @@
 .office-agent-tag {
   display: flex; white-space: nowrap; gap: .32rem; align-items: center;
   font: 600 10px/1.15 system-ui, sans-serif;
-  color: var(--office-ink); background: var(--office-panel);
-  box-shadow: 0 2px 8px #202c4931; border: 1px solid var(--office-edge);
+  color: var(--office-ink);
+  box-shadow: 0 2px 7px #202c4929, inset 0 1px 0 #ffffff38;
   border-radius: 999px; padding: 4px 7px; cursor: pointer;
 }
-.office-agent-tag[aria-pressed="true"] { border-color: var(--aw-accent, #7360bf); }
+.dark .office-agent-tag.glass { background-color: rgb(15 23 42 / 78%); }
+.office-agent-tag.glass[aria-pressed="true"] { border-color: var(--aw-accent, #7360bf); }
 .office-agent-tag > span { width: 6px; height: 6px; border-radius: 50%; }
 .office-room-tag {
   display: block; border-radius: 5px; padding: 3px 5px;

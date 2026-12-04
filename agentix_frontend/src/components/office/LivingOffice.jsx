@@ -157,7 +157,7 @@ export function LivingOffice({ agents = [], run, selectedAgent, onSelectAgent, e
                   if (node) labelNodes.current.set(id, node)
                   else labelNodes.current.delete(id)
                 }}>
-                  {agent ? <button type="button" className="office-agent-tag" aria-pressed={selectedAgent === id}
+                  {agent ? <button type="button" className="office-agent-tag glass" aria-pressed={selectedAgent === id}
                     aria-label={`${agent.name}, ${statusLabel(status)}`} onClick={() => onSelectAgent(id)}>
                     <span style={{ backgroundColor: statusColor(status) }} />{text}
                   </button> : <span className="office-room-tag">{text}</span>}
