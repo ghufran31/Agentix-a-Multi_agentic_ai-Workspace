@@ -280,8 +280,7 @@ class RealDispatchTests(SimpleTestCase):
         ]})
         self.assertEqual(result['tools'], ['search_web', 'read_webpage'])
         self.assertTrue(any(event['type'] == 'agent_started' and event['task_id'] == 'research' for event in events))
-        self.assertEqual(summary_sections(state['execution_summary'])[0],
-                         'Research returned 1 source. Key finding: Fixture')
+        self.assertIn('Fixture [1](https://example.org/)', summary_sections(state['execution_summary'])[0])
         projected = execution_state(state, False, 'real')
         self.assertEqual(projected['plan']['tasks'][1]['error'], {
             'code': 'rate_limited', 'stage': 'structured_synthesis',

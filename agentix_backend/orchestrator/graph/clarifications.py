@@ -5,6 +5,9 @@ import re
 from pydantic import TypeAdapter, ValidationError
 
 from orchestrator.core.plan_schemas import ExecutionPlan, PlannerDecision
+from .entities import ENTITIES
+
+ENTITY_SELECTION = re.compile(r'Select entity ([1-9][0-9]{0,18}) ([a-f0-9]{16})', re.I)
 
 
 def missing_input(plan, diagnostic):
@@ -18,7 +21,9 @@ def missing_input(plan, diagnostic):
 
 def clarification_question(task, field):
     if field == 'project_id':
-        return 'What is the project ID in your active company?'
+        return 'What is the project name or ID in your active company?'
+    if field in ENTITIES:
+        return f"What is the {ENTITIES[field][3]} name, code, or ID?"
     label = field.replace('_', ' ')
     operation = task.capability.split('.', 1)[-1].replace('_', ' ')
     return f'What {label} should I use to {operation}?'
@@ -38,8 +43,21 @@ def continue_draft(pending, request, visible, project_id):
     field = pending['field']
     if any(item.capability not in visible for item in plan.tasks):
         return PlannerDecision(outcome='unsupported', response='The pending operation is no longer available.')
-    if field == 'project_id':
-        value = project_id if project_id and project_reply_id(request) == project_id else None
+    if selection := ENTITY_SELECTION.fullmatch(request):
+        choices = pending.get('entity_choices', {})
+        if (selection[2] != choices.get('token')
+                or int(selection[1]) not in {row['id'] for row in choices.get('records', [])}):
+            return PlannerDecision(outcome='clarification', response='Choose a record from the latest results.')
+        value = f'#{selection[1]}'
+    elif field in ENTITIES:
+        name = ENTITIES[field][3]
+        value = re.sub(rf'^{name}\s+(?=(?:id\b|#|[0-9]+[.!?]*$))', '', request, flags=re.I)
+        value = re.sub(r'^id\s*[:=#]?\s*', '', value, flags=re.I)
+        value = value.rstrip('.!?').strip()
+        if not value or len(value) > 255 or re.fullmatch(r'(?:ok(?:ay)?|yes|sure|approve|confirm)', value, re.I):
+            value = None
+        if field == 'project_id' and project_id and project_reply_id(request) == project_id:
+            value = project_id
     else:
         value = _parse_reply(request, field, visible[task.capability][1].input_schema.model_fields[field])
     if value is not None:

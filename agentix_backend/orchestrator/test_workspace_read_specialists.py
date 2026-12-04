@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage
 
 from companies.models import Company, CompanyUser
 from integrations.google_oauth import GMAIL_READ
-from workforce.models import Department
+from workforce.models import Department, Employee
 from .graph.checkpoints import memory_checkpoints
 from .graph.conversations import SupervisorConversations
 from .models import WorkspaceConversation
@@ -81,6 +81,78 @@ class WorkspaceReadSpecialistTests(TransactionTestCase):
         self.assertEqual(len(delivered['result']['departments']), 1)
         self.assertTrue(delivered['presentation']['count_only'])
         self.assertEqual(self.chat.messages.get(role='assistant').content, 'Total departments: 3.')
+
+    def test_entity_choices_are_replayed_with_the_assistant_message(self):
+        dept = Department.objects.create(company=self.company, name='Fixture department')
+        people = [
+            Employee.objects.create(department=dept, employee_code=f'T-{i}',
+                                    first_name='Noor', last_name=f'Fixture {i}')
+            for i in range(2)
+        ]
+        store = memory_checkpoints()
+        with (
+            patch('orchestrator.workspace_runs.open_postgres_checkpoints', side_effect=lambda: nullcontext(store)),
+            patch('orchestrator.graph.planner.get_llm') as provider,
+        ):
+            run, _ = enqueue_run(self.chat.pk, uuid4(), 'Find employee Noor.')
+            execute_claimed_run(claim_next_run())
+            event = run.events.get(event_type='run.completed')
+            self.assertEqual(str(self.chat.messages.get(role='assistant').client_id), event.data['message_id'])
+            choices = event.data['entity_choices']
+            self.assertEqual([row['id'] for row in choices['records']], [person.pk for person in people])
+            selection = f"Select entity {people[1].pk} {choices['token']}"
+            resumed, _ = enqueue_run(self.chat.pk, uuid4(), selection)
+            execute_claimed_run(claim_next_run())
+        provider.assert_not_called()
+        self.assertEqual(resumed.events.get(event_type='agent_result').data['result']['employee']['id'], people[1].pk)
+
+    @patch('orchestrator.core.specialist_dispatch.execute_research')
+    def test_research_streams_and_saves_full_report_and_reuses_sources(self, research):
+        url = 'https://example.org/guide'
+        sources = [{'url': url, 'title': 'Primary guide', 'provider': 'webpage', 'excerpt': 'Synthetic facts'}]
+        question = 'Research the sample framework.'
+        followup = 'Using the same sources, explain the second finding.'
+        planner = Mock()
+        planner.invoke.return_value = {'parsed': {
+            'outcome': 'plan', 'response': 'Research plan', 'plan': {'goal': question, 'tasks': [{
+                'task_id': 'research', 'description': 'Read available public evidence.',
+                'capability': 'research.search', 'inputs': {'question': question},
+            }]},
+        }}
+
+        def report(prompt, *args, **kwargs):
+            return dict(question=prompt, status='ok', sources=sources, summary={
+                'answer': 'Uncited overview [fake](https://invalid.example)',
+                'findings': [
+                    {'heading': 'First topic', 'claim': 'First evidence paragraph.', 'urls': [url]},
+                    {'heading': 'Second topic', 'claim': 'Second evidence paragraph.', 'urls': [url]},
+                ],
+            })
+
+        research.side_effect = report
+        store = memory_checkpoints()
+        with (
+            patch('orchestrator.workspace_runs.open_postgres_checkpoints', side_effect=lambda: nullcontext(store)),
+            patch('orchestrator.workspace_runs.SupervisorConversations',
+                  side_effect=lambda *args, **kwargs: SupervisorConversations(*args, planner=planner, **kwargs)),
+        ):
+            run, _ = enqueue_run(self.chat.pk, uuid4(), question)
+            execute_claimed_run(claim_next_run())
+            persisted = self.chat.messages.get(role='assistant').content
+            presentation = run.events.get(event_type='agent_result').data['presentation']
+            self.assertEqual(persisted, presentation['research_markdown'])
+            self.assertIn('### Second topic\n\nSecond evidence paragraph.', persisted)
+            self.assertIn('[Primary guide](https://example.org/guide)', persisted)
+            self.assertNotIn('invalid.example', persisted)
+            self.assertEqual(''.join(run.events.filter(event_type='response.delta').order_by('id')
+                                     .values_list('data__text', flat=True)), persisted)
+            enqueue_run(self.chat.pk, uuid4(), followup)
+            execute_claimed_run(claim_next_run())
+        planner.invoke.assert_called_once()
+        self.assertEqual(research.call_count, 2)
+        self.assertEqual(research.call_args.args[0], followup)
+        self.assertIn('Second evidence paragraph.', research.call_args.args[1][1][1])
+        self.assertEqual(research.call_args.kwargs['prior_sources'], sources)
 
     @patch('orchestrator.core.gmail_agent.access_token', return_value='synthetic-token')
     @patch('orchestrator.core.gmail_agent._request', return_value={

@@ -1,5 +1,22 @@
 # Development log
 
+## 2026-12-04 — Supervisor entity resolution
+
+- Added company-scoped resolution for employee, project, department, skill,
+  and AI agent IDs and names. Employee codes and job titles, and AI agent
+  types, are also searchable. Unique exact matches resolve directly.
+- Partial, fuzzy, and ambiguous matches appear as selectable rich results.
+  The conversation checkpoint retains the original operation. Selections
+  are checked against the current choices, and writes still require the
+  existing human approvals.
+- Exact and partial lookups query the company dataset. Fuzzy suggestions
+  scan up to 2,000 company records and show up to eight suggestions.
+  Entity search makes no model calls.
+- Passed 50 focused PostgreSQL and mocked-planner tests, two final schema
+  checks, and all 48 frontend tests. Verified stale choice rejection,
+  conversation reopen, company isolation, and human approval for a named
+  write target. The frontend production build passed with existing warnings.
+
 ## 2026-12-04 — Supervisor clarification and continuation
 
 - Reproduced the matching follow-up failure with a mocked planner on
@@ -32,6 +49,20 @@
   assignment form visibility, and the delete review.
 - All 47 frontend tests passed. Lint and the production build passed with
   existing warnings outside the Projects section.
+
+## 2026-12-03 — Grounded research reports in Workspace chat
+
+- Reused Tavily, the public webpage reader, and the existing structured
+  synthesis call. Detailed comparisons can read a second distinct page
+  within the existing tool budget.
+- Research findings now render as a complete report with headings, inline
+  citations, and titled source links. The full report streams to chat and
+  persists in the assistant message and replayable rich result.
+- Explicit follow-ups can reuse verified sources from the conversation
+  checkpoint with one synthesis call and no additional searches.
+- Passed 58 focused backend tests with disposable PostgreSQL and mocked
+  providers, plus all 44 frontend tests. The production frontend build
+  passed with existing warnings. No live provider requests were made.
 
 ## 2026-12-03 — Rich matching results, follow-ups, and counts
 

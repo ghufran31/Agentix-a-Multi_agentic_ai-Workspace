@@ -57,7 +57,7 @@ export function applyLiveEvent(run, event) {
     case "run.failed":
     case "run.cancelled":
       return { ...run, status: type.split(".")[1], response: data.text ?? run.response,
-        messageId: data.message_id, error: label(data.error_code),
+        messageId: data.message_id, entityChoices: data.entity_choices, error: label(data.error_code),
         approval: run.approval?.status === "pending" || run.approval?.status === "submitted"
           ? { ...run.approval, status: type === "run.cancelled" ? "cancelled" : "closed" } : run.approval,
         tasks: run.tasks.map(task => terminal.has(task.status) || task.status === "blocked" ? task

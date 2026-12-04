@@ -9,6 +9,7 @@ from .response_intent import count_request
 from orchestrator.core.database_capabilities import DATABASE_ADAPTER_CAPABILITIES
 from orchestrator.core.matching_capabilities import MATCHING_CAPABILITIES
 from orchestrator.core.project_capabilities import PROJECT_CAPABILITIES
+from orchestrator.tools.research.source_tools import research_markdown
 
 
 def workspace_result(result):
@@ -45,7 +46,7 @@ def workspace_result(result):
         return {'source_count': len(sources), 'cited_sources': [
             {'title': source['title'][:160], 'url': source['url']}
             for source in sources if source['url'] in cited
-        ][:3]}
+        ]}
     if result.capability == 'rag.answer':
         return {'citation_count': len(output.get('citations', []))}
     if result.capability == 'gmail.search':
@@ -99,9 +100,7 @@ def workspace_presentation(result):
         return {'specification': (output.get('structured_output') or {}).get('specification')}
     if capability == 'research.search':
         summary = output.get('summary') or {}
-        return {'answer': summary.get('answer'), 'findings': [
-            finding['claim'] for finding in summary.get('findings', [])[:6]
-        ]}
+        return {'research_markdown': research_markdown(summary, output.get('sources', []))}
     if capability == 'rag.answer':
         return {'answer': output.get('answer'), 'citations': [
             {key: row[key] for key in ('title', 'page', 'quote') if key in row}

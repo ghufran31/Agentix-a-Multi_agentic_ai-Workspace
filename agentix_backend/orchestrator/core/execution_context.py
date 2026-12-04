@@ -13,6 +13,7 @@ class ExecutionContext:
     execution_id: str | None = None
     task_id: str | None = None
     project_deadline: str | None = None
+    research_context: dict | None = None
 
     @classmethod
     def from_django(cls, context, *, allowed_capabilities, permissions=()):

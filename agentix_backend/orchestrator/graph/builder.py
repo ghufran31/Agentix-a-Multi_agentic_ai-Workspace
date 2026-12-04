@@ -24,6 +24,7 @@ class WorkerInput(TypedDict):
     approval: NotRequired[dict]
     thread_id: NotRequired[str | None]
     execution_id: NotRequired[str | None]
+    research_context: NotRequired[dict | None]
 
 
 def build_planning_graph(registry, *, limits=PlanLimits(), planner=None):

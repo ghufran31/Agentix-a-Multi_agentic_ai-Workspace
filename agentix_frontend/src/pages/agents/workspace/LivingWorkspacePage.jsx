@@ -10,6 +10,7 @@ import { agents, applyEvent, demoPrompt, initialRun } from "./execution.js"
 import { startMockRun } from "./mockAdapter.js"
 import { acknowledgeRunControl, canControlRun, workspaceReady } from "./liveControls.js"
 import { applyLiveEvent, isLiveActive } from "./liveExecution.js"
+import { entityChoiceTask } from "./richResults.js"
 import { connectWorkspaceSocket, workspaceSocketUrl } from "./liveSocket.js"
 
 const LivingOffice = lazy(() => import("@/components/office/LivingOffice").then(
@@ -105,7 +106,10 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
         if (snapshot === next) return
         snapshot = next
         setRuns(items => ({ ...items, [activeId]: next }))
-        if (next.messageId) setSummaries(items => ({ ...items, [next.messageId]: next.tasks }))
+        if (next.messageId) {
+          const choice = entityChoiceTask(next.entityChoices)
+          setSummaries(items => ({ ...items, [next.messageId]: choice ? [...next.tasks, choice] : next.tasks }))
+        }
         if (event.event_type === "run.queued" || next.messageId) {
           clearTimeout(refresh)
           refresh = setTimeout(() => void queryClient.invalidateQueries({ queryKey: key }), 80)

@@ -135,6 +135,7 @@ def execute_task(state, runtime, registry, *, persistent, real, approvals):
                     thread_id=state.get('thread_id'),
                     execution_id=state.get('execution_id'),
                     task_id=task.task_id,
+                    research_context=state.get('research_context'),
                 )
                 output, metadata = dispatch_real(
                     registry,

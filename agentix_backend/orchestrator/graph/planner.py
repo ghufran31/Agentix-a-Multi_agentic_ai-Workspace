@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+from secrets import token_hex
 from datetime import date, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -26,8 +27,10 @@ from orchestrator.core.supervisor_routing import (
     PROVIDER_EXCEPTIONS, invoke_with_fallback, provider_failure,
 )
 from .matching_followups import followup_decision
-from .clarifications import clarification_question, continue_draft, missing_input, specific_question
+from .clarifications import ENTITY_SELECTION, clarification_question, continue_draft, missing_input, specific_question
+from .entities import ENTITIES, EntityClarification, entity_lookup, resolve_plan_entities
 from .response_intent import count_request
+from .research_followups import research_followup
 
 PROMPT = Path(__file__).resolve().parents[1] / 'prompts' / 'supervisor.md'
 logger = logging.getLogger(__name__)
@@ -320,6 +323,7 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
         if not isinstance(context, ExecutionContext):
             raise ValueError('Trusted execution context required.')
         request = state.get('request', '').strip()
+        project_id = state.get('project_id')
         user_message = HumanMessage(content=request)
         error = None
         pending_update = None
@@ -367,7 +371,7 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                 else (request, request, *_requested_deadline(request))
             )
             workflow = remember_request and _create_and_match(effective, visible)
-            project_id = state.get('project_id')
+            trusted_deadline = context.project_deadline
             evidence = {
                 'capabilities': capability_context(visible, effective),
                 'limits': {'max_tasks': limits.max_tasks, 'max_depth': limits.max_depth},
@@ -444,8 +448,18 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                     requested_deadline, invalid_deadline = _requested_deadline(request)
                 elif draft is not None:
                     decision = draft
+                    if decision.outcome == 'clarification':
+                        pending_update = pending
+                elif remember_request and ENTITY_SELECTION.fullmatch(request):
+                    decision = PlannerDecision(outcome='clarification', response='That selection is no longer active.')
+                elif remember_request and (lookup := entity_lookup(request, visible)):
+                    decision = lookup
+                    original = request
                 elif remember_request and pending and (lookup := rank_lookup(original, visible, project_id)):
                     decision = lookup
+                elif remember_request and (followup := research_followup(state, request, visible)):
+                    decision = followup
+                    metadata['checkpoint_research_followup'] = True
                 elif workflow and (requested_deadline is None or invalid_deadline):
                     decision = PlannerDecision(
                         outcome='clarification',
@@ -527,6 +541,28 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                 if decision.plan is not None:
                     stage = 'plan_validation'
                     plan = _bind_deadline_inputs(decision.plan, requested_deadline)
+                    if remember_request:
+                        plan, unresolved, resolved_projects = resolve_plan_entities(plan, visible, context)
+                        if len(resolved_projects) == 1:
+                            project_id, deadline = next(iter(resolved_projects.items()))
+                            trusted_deadline = deadline.isoformat() if deadline else None
+                        if unresolved:
+                            task, field, choices = unresolved
+                            pending_update = {
+                                'draft': plan.model_dump(mode='json'), 'task_id': task.task_id, 'field': field,
+                            }
+                            if choices:
+                                pending_update['entity_choices'] = {
+                                    'token': token_hex(8), 'kind': ENTITIES[field][3], 'records': choices,
+                                }
+                            decision = PlannerDecision(
+                                outcome='clarification',
+                                response=(f"Which {ENTITIES[field][3]} did you mean? Choose a record."
+                                          if choices else f"No matching {ENTITIES[field][3]} was found in your company. Try another name or ID."),
+                            )
+                    if decision.plan is None:
+                        # An entity choice must be resolved before validation or dispatch.
+                        raise EntityClarification
                     if capability_filter is not None:
                         if type(project_id) is int and project_id > 0:
                             plan = plan.model_copy(update={'tasks': [
@@ -589,7 +625,6 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                                 ),
                             )
                         elif ranks_employees and not creates_project:
-                            trusted_deadline = context.project_deadline
                             requested_text = (
                                 requested_deadline.isoformat()
                                 if requested_deadline is not None else None
@@ -613,6 +648,8 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                                 )
                 elif decision.outcome == 'planning_error' and error is None:
                     decision, error = failure('model_planning_error', 'The planner could not produce a decision.')
+            except EntityClarification:
+                pass
             except PROVIDER_EXCEPTIONS as exc:
                 status, category, _ = provider_failure(exc)
                 metadata['provider_status'] = status
@@ -660,6 +697,7 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                 pending_update = pending
 
         return {
+            **({'project_id': project_id} if remember_request else {}),
             **({'pending_request': pending_update} if remember_request else {}),
             'decision': decision, 'plan': decision.plan, 'errors': [error] if error else [],
             'final_response': decision.response, 'metadata': metadata,

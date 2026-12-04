@@ -7,10 +7,57 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from orchestrator.agents.research.agent import build_research_agent, execute_research
 from orchestrator.tools.research.search_tools import search_web
+from orchestrator.tools.research.source_tools import research_markdown
 from orchestrator.tools.research.webpage_tools import PageText, public_destination, read_webpage
 
 
 class ResearchTests(SimpleTestCase):
+    @patch('orchestrator.agents.research.agent.build_research_agent')
+    @patch('orchestrator.agents.research.agent.build_research_summary_model')
+    def test_followup_reuses_sources_and_formats_only_validated_citations(self, synthesis, collection):
+        url = 'https://example.org/docs'
+        synthesis.return_value.invoke.return_value = {'parsed': {
+            'answer': 'Do not display [fake](https://invalid.example).',
+            'findings': [{'heading': 'Observed tradeoff',
+                          'claim': 'A longer comparison. [fake](https://invalid.example)', 'urls': [url]}],
+            'limitations': ['Only one source was available.'],
+        }}
+        result = execute_research('Using the same sources, compare the tradeoffs.',
+                                  prior_sources=[dict(url=url, title='Official guide', provider='webpage',
+                                                      excerpt='An observed tradeoff.')])
+        collection.assert_not_called()
+        synthesis.return_value.invoke.assert_called_once()
+        self.assertEqual(result.status, 'ok')
+        output = result.model_dump(mode='json')
+        markdown = research_markdown(output['summary'], output['sources'])
+        self.assertIn('### Observed tradeoff', markdown)
+        self.assertIn(f'[1]({url})', markdown)
+        self.assertIn(f'[Official guide]({url})', markdown)
+        self.assertIn('### Limitations', markdown)
+        self.assertNotIn('[fake](', markdown)
+
+    @patch('orchestrator.agents.research.agent.build_research_summary_model')
+    @patch('orchestrator.agents.research.agent.build_research_agent')
+    def test_detailed_comparison_collects_two_distinct_pages(self, collection, synthesis):
+        question = 'Compare the two options in detail.'
+        urls = ['https://example.org/a', 'https://example.org/b']
+        messages = [HumanMessage(content=question)]
+
+        def states(*args, **kwargs):
+            for url in urls:
+                messages.append(ToolMessage(name='read_webpage', tool_call_id=url, content=json.dumps({
+                    'sources': [dict(title='Guide', url=url, excerpt='Evidence', provider='webpage')],
+                })))
+                yield {'messages': list(messages)}
+            self.fail('Deep research should stop after two collected pages.')
+
+        collection.return_value.stream.side_effect = states
+        synthesis.return_value.invoke.return_value = {'parsed': {'answer': 'Comparison', 'findings': [
+            {'heading': 'Comparison', 'claim': 'Both options have documentation.', 'urls': urls},
+        ]}}
+        result = execute_research(question)
+        self.assertEqual(result.status, 'ok')
+        self.assertEqual([str(source.url) for source in result.sources], urls)
     @patch('orchestrator.agents.research.agent.build_research_summary_model')
     @patch('orchestrator.agents.research.agent.build_research_agent')
     def test_fetched_evidence_triggers_separate_structured_synthesis(self, build, summarize):

@@ -374,7 +374,16 @@ def _create_project(inputs, context):
 
 
 def _research(inputs, context):
-    result = execute_research(inputs.question)
+    prior = context.research_context
+    if prior:
+        prior_findings = prior['summary']['findings'][:4]
+        history = [
+            ('user', prior['question']),
+            ('assistant', '\n'.join(finding['claim'][:180] for finding in prior_findings)),
+        ]
+        result = execute_research(inputs.question, history, prior_sources=prior['sources'])
+    else:
+        result = execute_research(inputs.question)
     result = ResearchResult.model_validate(result.model_dump() if isinstance(
         result, ResearchResult) else result, strict=True)
     metadata = {'model_responses': result.model_responses, 'total_tokens': result.tokens,
@@ -537,7 +546,7 @@ def dispatch_real(registry, capability, inputs, context, *, approval=None):
                 )
         adapter_context = (
             context
-            if capability in {'database.create_project', 'gmail.send'}
+            if capability in {'database.create_project', 'gmail.send', 'research.search'}
             or capability in DATABASE_ADAPTER_CAPABILITIES
             or capability in MATCHING_CAPABILITIES
             or capability in PROJECT_CAPABILITIES

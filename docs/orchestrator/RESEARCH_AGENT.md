@@ -8,9 +8,20 @@ the existing `GROQ_API_KEY` and `GROQ_MODEL_NAME` configuration.
 and freshness filters. Search diagnostics show requests and credits when
 reported. Missing credentials, exhausted quota, and unavailable search produce
 structured errors. `read_webpage` checks public addresses and redirects and
-returns bounded HTML or text excerpts. Each finding must reference a URL
-observed in tool output during the current turn. A cited search snippet and
-a fetched page are identified separately.
+returns bounded HTML or text excerpts. A cited search snippet and a fetched
+page are identified separately.
+
+The existing structured synthesis call produces headings and substantive
+findings, each with at least one verified source URL. Brief requests can
+finish after one fetched page. Comparisons and detailed requests can collect
+two distinct pages under the existing four-tool limit. The Workspace builds
+inline citation links and titled references from the validated sources. It
+streams the complete report and saves it with the assistant message.
+
+In the same conversation, try “Using the same sources, explain the second
+finding.” The Supervisor reuses cited checkpoint evidence for this kind of
+follow-up. It makes one synthesis call and skips fresh search and page reads.
+Ask for fresh research when the existing evidence does not cover the question.
 
 From `agentix_backend`:
 

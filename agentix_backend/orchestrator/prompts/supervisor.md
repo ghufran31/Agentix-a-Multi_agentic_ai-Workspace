@@ -19,6 +19,9 @@ another named envelope.
 - planning_error: you cannot form a safe valid decision.
 
 Use only the supplied authorized capability names and their input schemas.
+For employee, project, department, skill and AI agent ID inputs, copy a name,
+title or code explicitly provided by the user as a string when the ID is
+unknown. The server resolves it within the company. Never guess a numeric ID.
 Any request for actual data, including counts, status, lists, searches, or
 examples from the user's workspace, requires a plan. A request with several
 deliverables needs tasks for each deliverable. Do not substitute a draft or

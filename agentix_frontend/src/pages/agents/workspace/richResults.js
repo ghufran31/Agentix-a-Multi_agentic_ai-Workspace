@@ -54,13 +54,20 @@ const receiptFields = ["project_id", "employee_id", "employee_skill_id", "depart
 
 export function responseView(task) {
   const capability = task.capability ?? task.title ?? ""
+  if (capability === "supervisor.entity_choices") return {
+    title: `Select a ${task.presentation.kind}`, kind: "entityChoices", status: task.status,
+    rows: task.presentation.records, token: task.presentation.token,
+  }
   const title = readable(capability.split(".").at(-1) || "Result")
   const kind = resultKinds[capability] ?? "fallback"
   const data = { ...task.result, ...task.presentation }
+  if (capability === "supervisor.entity_choices") return { title: `Matching ${data.kind} records`, kind: "entityChoices",
+    status: task.status, rows: list(data.records), token: data.token }
   const base = { title, kind, status: task.status }
   if (task.status !== "completed") return { ...base, text: task.error }
   if (data.count_only === true && Number.isInteger(data.total)) return { ...base, kind: "count", total: data.total }
-  if (kind === "evidence") return { ...base, text: data.answer, findings: list(data.findings), sources: list(data.cited_sources), citations: list(data.citations) }
+  if (kind === "evidence") return { ...base, text: data.answer, researchMarkdown: data.research_markdown,
+    findings: list(data.findings), sources: list(data.cited_sources), citations: list(data.citations) }
   if (kind === "ranking") return { ...base, rows: data.candidates ?? data.recommendations ?? (data.recommendation ? [data.recommendation] : []), total: data.total }
   if (kind === "specification") return { ...base, text: data.answer, specification: data.specification ?? data.proposal?.specification, fields: scalarFields(data, ["milestone_count", "current_requirement_count"]) }
   if (kind === "mail") return { ...base, rows: list(data.messages), text: data.body,
@@ -76,9 +83,27 @@ export function responseView(task) {
   return { ...base, fields: scalarFields(data) }
 }
 
+export function entityChoiceTask(choices) {
+  if (!choices?.records?.length || !/^[a-f0-9]{16}$/.test(choices.token)) return null
+  return { id: `entity-choices-${choices.token}`, capability: "supervisor.entity_choices",
+    status: "completed", presentation: choices }
+}
+
+export function entityChoiceCommand(id, token) {
+  return `Select entity ${id} ${token}`
+}
+
 export function matchingScoreText(score) {
   if (score == null || score === "") return ""
   const numeric = Number(score)
   if (!Number.isFinite(numeric) || numeric < 0 || numeric > 1) return String(score)
   return new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 3 }).format(numeric)
+}
+
+export function textOutsideResearchCards(text, tasks = []) {
+  for (const task of tasks) {
+    const markdown = task.status === "completed" && task.presentation?.research_markdown
+    if (task.capability === "research.search" && markdown) text = text.replace(markdown, "")
+  }
+  return text.trim()
 }

@@ -36,7 +36,7 @@ from .core.project_capabilities import (
 from .graph.checkpoints import open_postgres_checkpoints
 from .graph.approvals import ApprovalRequest
 from .graph.conversations import SupervisorConversations
-from .graph.events import workspace_result
+from .graph.events import workspace_presentation, workspace_result
 from .graph.response_intent import count_request
 from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun, WorkspaceRunEvent
 from .workspace_events import WorkspaceEvent, publish_workspace_event
@@ -201,8 +201,8 @@ def redact_text(value, secrets):
     return value
 
 
-def public_text(value):
-    return redact_text(value, public_secrets()).strip()[:8000]
+def public_text(value, *, limit=8000):
+    return redact_text(value, public_secrets()).strip()[:limit]
 
 
 def short_finding(value):
@@ -288,11 +288,7 @@ def completed_finding(task, *, count_only=False):
         lead = short_finding(first.get('employee_name')) or f"Employee #{first['employee_id']}"
         return f"Ranked {len(ranked)} employees. {lead} ranked first."
     if task.capability == 'research.search':
-        findings = (output.get('summary') or {}).get('findings', [])
-        claim = short_finding(findings[0].get('claim')) if findings else ''
-        source_count = result['source_count']
-        source_label = 'source' if source_count == 1 else 'sources'
-        return f'Research returned {source_count} {source_label}.' + (f' Key finding: {claim}' if claim else '')
+        return workspace_presentation(task)['research_markdown'] or 'Research found no displayable evidence.'
     if task.capability == 'rag.answer':
         if output.get('status') == 'no_evidence':
             return 'Document search found no supporting evidence.'
@@ -330,9 +326,11 @@ def completed_finding(task, *, count_only=False):
 
 def summary_sections(summary):
     count_only = len(summary.plan.tasks) == 1 and count_request(summary.request)
-    sections = [completed_finding(task, count_only=count_only) for task in summary.completed[:4]]
-    if len(summary.completed) > 4:
-        sections.append(f"{len(summary.completed) - 4} other tasks completed.")
+    displayed = [task for index, task in enumerate(summary.completed)
+                 if index < 4 or task.capability == 'research.search']
+    sections = [completed_finding(task, count_only=count_only) for task in displayed]
+    if len(summary.completed) > len(displayed):
+        sections.append(f"{len(summary.completed) - len(displayed)} other tasks completed.")
     for tasks, label in ((summary.failed, 'Failed'), (summary.blocked, 'Blocked')):
         if tasks:
             reasons = [f"{task.capability} ({task.error.code.replace('_', ' ')})" for task in tasks[:3]]
@@ -348,16 +346,16 @@ def summary_sections(summary):
 
 
 def stream_summary(run, summary):
-    sections = [public_text(section) for section in summary_sections(summary)]
+    sections = [public_text(section, limit=32000) for section in summary_sections(summary)]
     response = '\n\n'.join(section for section in sections if section) or 'No task results were available.'
-    for chunk in re.findall(r'\S+(?:\s+\S+){0,7}\s*', response):
+    for chunk in re.findall(r'\S+(?:\s+\S+){0,23}\s*', response):
         if WorkspaceRun.objects.filter(pk=run.pk, cancel_requested=True).exists():
             raise RunCancelled()
         append_event(run, 'response.delta', text=chunk)
     return response
 
 @transaction.atomic
-def finish(run, status, text, *, code=None):
+def finish(run, status, text, *, code=None, entity_choices=None):
     run = WorkspaceRun.objects.select_for_update().get(pk=run.pk)
     if run.status not in ACTIVE:
         return
@@ -372,7 +370,9 @@ def finish(run, status, text, *, code=None):
         role='assistant', content=text,
     )
     append_event(run, f'run.{status}',
-                 message_id=str(message.client_id), text=text, error_code=code)
+                 message_id=str(message.client_id), text=text, error_code=code,
+                 **({'entity_choices': entity_choices}
+                    if entity_choices and status == WorkspaceRun.Status.COMPLETED else {}))
 
 
 @transaction.atomic
@@ -428,7 +428,8 @@ def pause_for_approval(run, pending):
 def execute_claimed_run(run):
     def public_presentation(value):
         if isinstance(value, dict):
-            return {key: public_presentation(item) for key, item in value.items()}
+            return {key: public_text(item, limit=32000) if key == 'research_markdown' and isinstance(item, str)
+                    else public_presentation(item) for key, item in value.items()}
         if isinstance(value, list):
             return [public_presentation(item) for item in value]
         return public_text(value) if isinstance(value, str) else value
@@ -454,7 +455,9 @@ def execute_claimed_run(run):
             finish(run, WorkspaceRun.Status.FAILED, 'The Supervisor could not complete this run.', code='execution_failed')
             return
         if not summary:
-            finish(run, WorkspaceRun.Status.COMPLETED, public_text(state['final_response']) or 'No response was available.')
+            choices = (state.get('pending_request') or {}).get('entity_choices')
+            finish(run, WorkspaceRun.Status.COMPLETED, public_text(state['final_response']) or 'No response was available.',
+                   entity_choices=public_presentation(choices) if choices else None)
             return
         text = stream_summary(run, summary)
         if summary.status == 'failed':

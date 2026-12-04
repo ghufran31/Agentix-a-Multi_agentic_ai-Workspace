@@ -3,6 +3,7 @@ from langgraph.types import Send
 from orchestrator.core.plan_schemas import ExecutionError, TaskResult
 from .approvals import new_request
 from .nodes import resolve_inputs
+from .research_followups import latest_research
 
 
 def schedule_tasks(state, runtime, registry, *, approvals, approval_ttl):
@@ -67,6 +68,8 @@ def route_tasks(state):
             'approval': state.get('approval_records', {}).get(task_id, {}),
             'thread_id': state.get('thread_id'),
             'execution_id': state.get('execution_id'),
+            'research_context': (latest_research(state) if tasks[task_id].capability == 'research.search'
+                                 and state.get('metadata', {}).get('checkpoint_research_followup') else None),
             'prerequisites': {
                 dependency: state['results'][dependency]
                 for dependency in tasks[task_id].depends_on

@@ -1,4 +1,5 @@
-import { matchingScoreText, responseView, readable, safeSourceUrl, scalarFields } from "./richResults.js"
+import { entityChoiceCommand, matchingScoreText, responseView, readable, safeSourceUrl, scalarFields } from "./richResults.js"
+import { WorkspaceMarkdown } from "./WorkspaceMarkdown"
 
 function valueText(value) {
   return typeof value === "boolean" ? (value ? "Yes" : "No") : value
@@ -53,6 +54,7 @@ function Rankings({ rows, total }) {
 }
 
 function Evidence({ view }) {
+  if (view.researchMarkdown) return <WorkspaceMarkdown content={view.researchMarkdown} />
   return <>
     {view.text && <p>{view.text}</p>}
     {view.findings?.length > 0 && <ul className="aw-result-bullets">{view.findings.map((item, i) => <li key={i}>{item}</li>)}</ul>}
@@ -67,8 +69,17 @@ function Evidence({ view }) {
   </>
 }
 
-function ResultBody({ view }) {
+function ResultBody({ view, onSelectEntity }) {
   if (view.status !== "completed") return <p>{view.text || readable(view.status ?? "unavailable")}</p>
+  if (view.kind === "entityChoices") return <ul className="aw-result-list">{view.rows.map(row =>
+    <li key={row.id}>
+      <strong>{row.label} · #{row.id}</strong>
+      {row.detail && <p>{row.detail}</p>}
+      {onSelectEntity && <button type="button" className="aw-history-entry"
+        aria-label={`Select ${row.label} #${row.id}`}
+        onClick={() => onSelectEntity(entityChoiceCommand(row.id, view.token))}>Select record</button>}
+    </li>
+  )}</ul>
   if (view.kind === "count") return <Facts fields={[[ "total", view.total ]]} />
   if (view.kind === "evidence") return <Evidence view={view} />
   if (view.kind === "ranking") return <Rankings rows={view.rows} total={view.total} />
@@ -91,14 +102,16 @@ function ResultBody({ view }) {
     {!view.text && !view.fields?.length && <p>Open Agent Activity for details.</p>}</>
 }
 
-export function RichExecutionResults({ tasks = [] }) {
+export function RichExecutionResults({ tasks = [], onSelectEntity }) {
   const results = tasks.filter(task => ["completed", "failed", "blocked", "cancelled"].includes(task.status))
   if (!results.length) return null
   return <div className="aw-rich-results" aria-label="Execution results">{results.map(task => {
     const view = responseView(task)
     return <section key={task.id} className="aw-rich-result">
-      <header><h4>{view.title}</h4><span data-status={view.status}>{readable(view.status)}</span></header>
-      <ResultBody view={view} />
+      <header><h4>{view.title}</h4><span data-status={view.status}>
+        {view.kind === "entityChoices" ? "Selection needed" : readable(view.status)}
+      </span></header>
+      <ResultBody view={view} onSelectEntity={onSelectEntity} />
     </section>
   })}</div>
 }

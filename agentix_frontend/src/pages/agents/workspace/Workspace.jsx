@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/Dialog"
 import { WorkspaceMarkdown } from "./WorkspaceMarkdown"
 import { RichExecutionResults } from "./RichExecutionResult"
+import { textOutsideResearchCards } from "./richResults.js"
 import "./workspace.css"
 
 const prompts = [
@@ -152,16 +153,20 @@ function ExecutionSummary({ tasks = [] }) {
   )
 }
 
-function ChatMessage({ message, tasks, onCopy, demo, streaming }) {
+function ChatMessage({ message, tasks, onCopy, demo, streaming, onSelectEntity }) {
   const isUser = message.role === "user"
+  const body = isUser && !demo
+    ? message.content.replace(/^Select entity (\d+) [a-f0-9]{16}$/i, "Selected record #$1")
+    : demo ? message.content : textOutsideResearchCards(message.content, message.tasks)
   return (
     <article className={`aw-message ${isUser ? "aw-message-user" : "aw-message-supervisor"}`} data-streaming={streaming || undefined}>
       {!isUser && <span className="aw-message-mark"><Sparkles size={16} aria-hidden="true" /></span>}
       <div>
         {!isUser && <div className="aw-message-author">Supervisor {demo && <span>Demo</span>}</div>}
-        {isUser ? <p>{message.content}</p> : <WorkspaceMarkdown content={message.content} />}
+        {isUser ? <p>{body}</p> : body && <WorkspaceMarkdown content={body} />}
         {!isUser && <>
-          {demo ? <ExecutionSummary tasks={message.tasks ?? tasks} /> : <RichExecutionResults tasks={message.tasks} />}
+          {demo ? <ExecutionSummary tasks={message.tasks ?? tasks} /> :
+            <RichExecutionResults tasks={message.tasks} onSelectEntity={onSelectEntity} />}
           <IconButton label="Copy response" icon={Copy} onClick={() => onCopy(message.content)} />
         </>}
       </div>
@@ -216,7 +221,10 @@ function SupervisorChat({ conversation, run, onSend, onStop, controls, demo, app
         {controls.messages.isError && <button type="button" className="aw-history-entry" onClick={() => controls.messages.refetch()}>Retry loading messages</button>}
         {conversation && controls.messages.isPending && <p role="status">Loading messages…</p>}
         {messages.length ? messages.map((message, index) => (
-          <ChatMessage key={message.id} message={message} tasks={index === messages.length - 1 && !running ? tasks : undefined} onCopy={copy} demo={demo} streaming={running && message.role === "assistant" && index === messages.length - 1 && Boolean(run?.response)} />
+          <ChatMessage key={message.id} message={message} tasks={index === messages.length - 1 && !running ? tasks : undefined}
+            onCopy={copy} demo={demo} streaming={running && message.role === "assistant" && index === messages.length - 1 && Boolean(run?.response)}
+            onSelectEntity={index === messages.length - 1 && message.id === run?.messageId && !running &&
+              !controls.busy && controls.executionReady ? onSend : undefined} />
         )) : (!conversation || controls.messages.isSuccess) && (
           <div className="aw-welcome">
             <span className="aw-welcome-mark"><Sparkles size={24} aria-hidden="true" /></span>

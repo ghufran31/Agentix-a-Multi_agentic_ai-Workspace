@@ -3,7 +3,29 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { applyLiveEvent } from "./liveExecution.js"
 import { initialRun } from "./execution.js"
-import { matchingScoreText, responseView, resultKinds, safeSourceUrl } from "./richResults.js"
+import { entityChoiceCommand, entityChoiceTask, matchingScoreText, responseView, resultKinds, safeSourceUrl, textOutsideResearchCards } from "./richResults.js"
+
+test("entity choices survive terminal event replay and retain the selection token", () => {
+  const run = applyLiveEvent(initialRun, { event_type: "run.queued", run_id: "entity-run" })
+  const terminal = applyLiveEvent(run, { event_type: "run.completed", run_id: "entity-run", data: {
+    message_id: "assistant", entity_choices: { token: "0000000000000011", kind: "employee",
+      records: [{ id: 19, label: "Noor" }] },
+  } })
+  const task = entityChoiceTask(terminal.entityChoices)
+  assert.equal(task.presentation.records[0].label, "Noor")
+  assert.equal(responseView(task).kind, "entityChoices")
+  assert.equal(responseView(task).rows[0].id, 19)
+  assert.equal(entityChoiceCommand(19, task.presentation.token), "Select entity 19 0000000000000011")
+  assert.equal(terminal.messageId, "assistant")
+})
+
+test("research replay presents the complete report without duplicating persisted chat text", () => {
+  const markdown = "### Findings\n\nResearch statement [1](https://example.org/).\n\n### Sources"
+  const task = { capability: "research.search", status: "completed", presentation: { research_markdown: markdown } }
+  assert.equal(responseView(task).researchMarkdown, markdown)
+  assert.equal(textOutsideResearchCards(`Project ready.\n\n${markdown}`, [task]), "Project ready.")
+  assert.equal(textOutsideResearchCards(markdown, []), markdown)
+})
 
 test("every existing backend capability has an explicit chat renderer", () => {
   const registry = readFileSync(new URL("../../../../../agentix_backend/orchestrator/core/agent_registry.py", import.meta.url), "utf8")
