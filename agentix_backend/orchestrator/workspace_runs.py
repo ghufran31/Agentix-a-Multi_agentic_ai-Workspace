@@ -247,6 +247,11 @@ def record_finding(capability, result, *, count_only=False):
             if isinstance(result.get(field), list):
                 if count_only:
                     return f"Total {label}: {result['total']}."
+                if field == 'employees' and result.get('order_by') in (
+                    'performance_score', 'experience_years', 'completed_projects',
+                ):
+                    metric = result['order_by'].replace('_', ' ')
+                    return f"Ranked {len(result[field])} of {result['total']} employees with recorded {metric}."
                 return f"Retrieved {len(result[field])} of {result['total']} {label}."
     if result.get('deleted') is True or result.get('removed') is True:
         for field, label in reversed(DELETED_RESULTS.items()):

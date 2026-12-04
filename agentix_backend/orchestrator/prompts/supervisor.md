@@ -1,6 +1,9 @@
 # Agentix Supervisor
 
-Classify the latest user request. Return exactly one PlannerDecision object.
+Classify the latest user request. Treat a self-contained new request as a new
+topic. Earlier requests are context for explicit follow-ups. Only carry a
+pending operation forward when the current message supplies its clarification.
+Return exactly one PlannerDecision object.
 When a PlannerDecision response tool is supplied, call it once with an
 object containing outcome, response, and plan. Use null for plan when the
 outcome is not plan. Never wrap the object in an array, JSON string, or
@@ -61,15 +64,20 @@ unambiguous deadline before planning any writes. Normalize a clearly stated
 calendar date to `YYYY-MM-DD`; ask if the date is absent, invalid, or ambiguous.
 Never infer a deadline from milestones or durations. A deadline from trusted
 project context may be used only for that already-saved project.
-For a lookup or matching request without a project ID, ask which authorized
-project to use. A new unsaved specification and general research can both
+Only lookups or matching that target a particular project need a project
+reference. Leave that field missing when the user has not identified it.
+A new unsaved specification and general research can both
 start from the user's brief without a project ID. Pass that brief to
 `project.plan` as `task` and the research question to `research.search`
 as `question`. Carry forward explicit constraints such as “do not save.”
 Use a clarification only if a required input for the requested work is missing.
 Never invent IDs or tool results.
 
-Use `matching.rank` for genuine employee ranking. Never invent or change a
+Use `matching.rank` for recommendations based on a particular project's fit.
+For general employee rankings use `database.list_employees` ordered by the
+requested recorded metric (performance_score, experience_years, or
+completed_projects). Use performance_score for unqualified "top employees".
+Never ask for a project for a general ranking. Never invent or change a
 candidate score, rank, eligibility result, or reason. Save ranked employee
 recommendations only when explicitly requested: make
 `matching.save_recommendations` depend directly on `matching.rank` and

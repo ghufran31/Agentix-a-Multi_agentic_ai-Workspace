@@ -52,10 +52,66 @@ class SupervisorContinuationTests(TransactionTestCase):
     def service(self, store):
         return SupervisorConversations(
             self.registry, store, mode='real', planner=self.planner,
-            grants=lambda _: ({'matching.rank', 'database.get_employee', 'database.get_employee_profile',
+            grants=lambda _: ({'matching.rank', 'database.list_employees', 'database.get_employee', 'database.get_employee_profile',
                                'project.get_requirement', 'database.update_employee'},
                               {'projects.read', 'workforce.read', 'workforce.write', 'approvals.decide'}),
         )
+
+    def test_new_topics_and_cancellation_do_not_resume_old_drafts(self):
+        with open_postgres_checkpoints(setup=True) as store:
+            service = self.service(store)
+            caller = (self.user, self.company.pk)
+            thread = service.create_thread(*caller)
+            question = 'Find the best employees for my project.'
+            self.assertEqual(service.turn(thread, *caller, question)['pending_request']['field'], 'project_id')
+            greeting = service.turn(thread, *caller, 'Good morning, Agentix!')
+            self.assertEqual(greeting['decision'].outcome, 'direct_response')
+            self.assertIsNotNone(greeting['pending_request'])
+            self.planner.invoke.return_value = {'parsed': {'outcome': 'unsupported', 'response': 'Not supported'}}
+            changed = service.turn(thread, *caller, 'Research cloud deployment options.')
+            self.assertIsNone(changed['pending_request'])
+            self.assertEqual(changed['decision'].outcome, 'unsupported')
+            self.planner.invoke.assert_called_once()
+            self.assertNotIn(question, self.planner.invoke.call_args.args[0][-1].content)
+            service.turn(thread, *caller, question)
+            cancelled = service.turn(thread, *caller, 'Please cancel that request.')
+            self.assertIsNone(cancelled['pending_request'])
+            self.assertEqual(cancelled['decision'].outcome, 'direct_response')
+
+    def test_repeated_acknowledgements_end_the_clarification_without_dispatch(self):
+        with open_postgres_checkpoints(setup=True) as store:
+            service = self.service(store)
+            caller = (self.user, self.company.pk)
+            thread = service.create_thread(*caller)
+            service.turn(thread, *caller, 'Find employees for my project.')
+            for _ in range(3):
+                state = service.turn(thread, *caller, 'Okay.')
+                self.assertIsNone(state['plan'])
+            self.assertIsNone(state['pending_request'])
+            self.assertEqual(state['decision'].outcome, 'direct_response')
+            self.planner.invoke.assert_not_called()
+
+    def test_general_ranking_uses_recorded_metrics_in_active_company(self):
+        dept = Department.objects.create(company=self.company, name='Ranking')
+        other_owner = get_user_model().objects.create_user(username='outside-ranking-owner')
+        other = Company.objects.create(name='Outside ranking', created_by_user=other_owner)
+        other_dept = Department.objects.create(company=other, name='Outside')
+        ids = []
+        for index, score in enumerate((70, 91, 91, None, 99)):
+            employee = Employee.objects.create(department=other_dept if index == 4 else dept,
+                                               employee_code=f'R-{index}', first_name='Fixture', last_name=str(index))
+            EmployeeAIProfile.objects.create(employee=employee, performance_score=score)
+            ids.append(employee.pk)
+        with open_postgres_checkpoints(setup=True) as store:
+            service = self.service(store)
+            thread = service.create_thread(self.user, self.company.pk)
+            state = service.turn(thread, self.user, self.company.pk, 'Show the top 2 employes.')
+        self.assertEqual(state['plan'].tasks[0].capability, 'database.list_employees')
+        output = state['results']['employee_ranking'].output
+        self.assertEqual([employee['id'] for employee in output['employees']], ids[1:3])
+        self.assertEqual(output['total'], 3)
+        self.assertEqual(output['order_by'], 'performance_score')
+        self.planner.invoke.assert_not_called()
 
     @patch('orchestrator.graph.nodes.dispatch_real')
     def test_project_reply_restores_matching_intent_after_reopen(self, dispatch):

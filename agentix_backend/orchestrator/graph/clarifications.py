@@ -51,7 +51,8 @@ def continue_draft(pending, request, visible, project_id):
         value = f'#{selection[1]}'
     elif field in ENTITIES:
         name = ENTITIES[field][3]
-        value = re.sub(rf'^{name}\s+(?=(?:id\b|#|[0-9]+[.!?]*$))', '', request, flags=re.I)
+        value = re.sub(r"^(?:actually[,:]?|use|i meant|it(?:'s| is))\s+", '', request, flags=re.I)
+        value = re.sub(rf'^{name}\s+(?=(?:id\b|#|[0-9]+[.!?]*$))', '', value, flags=re.I)
         value = re.sub(r'^id\s*[:=#]?\s*', '', value, flags=re.I)
         value = value.rstrip('.!?').strip()
         if not value or len(value) > 255 or re.fullmatch(r'(?:ok(?:ay)?|yes|sure|approve|confirm)', value, re.I):
@@ -95,6 +96,9 @@ def _parse_reply(request, field, model_field):
 
 def specific_question(value):
     # Allow a bounded question, while excluding arbitrary model prose and links.
-    if re.fullmatch(r'(?:which|what|when|where|how many)\b[^?<>\[\]\n]{1,165}\?', value, re.I) and '://' not in value:
+    if (re.fullmatch(r'(?:which|what|when|where|how many)\b[^?<>\[\]\n]{1,165}\?', value, re.I)
+            and '://' not in value
+            and not re.match(r'(?:what (?:record or input|workspace record or action|would you like|do you want)|'
+                             r'which (?:record or input|workspace record or action))\b', value, re.I)):
         return value
-    return 'What record or input should I use for this request?'
+    return None

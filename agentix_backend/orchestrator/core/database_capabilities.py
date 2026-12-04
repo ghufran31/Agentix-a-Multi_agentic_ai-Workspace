@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 
 from agents.models import AIAgent
 from agents.serializers import AIAgentSerializer
@@ -339,11 +339,21 @@ def _execute(capability, inputs, scope):
                 skill_assignments__skill__company=company,
                 skill_assignments__skill__name__icontains=inputs.skill,
             ).distinct()
+        ordering = ['id']
+        if inputs.order_by:
+            metric = f'ai_profile__{inputs.order_by}'
+            if inputs.skill:
+                # Use EXISTS-style membership before ordering projection, so
+                # DISTINCT stays on employee IDs even with several skill hits.
+                query = _employee_scope(company).filter(pk__in=query.values('pk'))
+            query = query.filter(**{f'{metric}__isnull': False})
+            ordering.insert(0, F(metric).desc())
         total = query.count()
-        records = list(query.order_by('id')[inputs.offset:inputs.offset + inputs.limit])
+        records = list(query.order_by(*ordering)[inputs.offset:inputs.offset + inputs.limit])
         return {
             'employees': [_employee_record(item) for item in records],
             'total': total, 'limit': inputs.limit, 'offset': inputs.offset,
+            'order_by': inputs.order_by,
         }
     if capability == 'database.get_employee':
         employee = _employee_scope(company).filter(pk=inputs.employee_id).first()

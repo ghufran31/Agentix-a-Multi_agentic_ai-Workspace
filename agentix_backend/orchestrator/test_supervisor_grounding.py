@@ -76,6 +76,46 @@ class SupervisorGroundingTests(SimpleTestCase):
                 self.assertEqual(self.turn(prompt)['plan'].tasks[0].capability, capability)
         self.planner.invoke.assert_not_called()
 
+    def test_greeting_prefix_does_not_swallow_a_read_or_multi_task_request(self):
+        simple = self.turn('Hi, list departmens.')
+        self.assertEqual(simple['plan'].tasks[0].capability, 'database.list_departments')
+        self.planner.invoke.assert_not_called()
+        self.planner.invoke.return_value = {'parsed': {'outcome': 'plan', 'response': 'Ready', 'plan': {
+            'goal': 'Two reads', 'tasks': [
+                {'task_id': name, 'capability': f'database.list_{name}', 'description': f'List {name}'}
+                for name in ('departments', 'skills')
+            ],
+        }}}
+        result = self.turn('Hello, list departments and show our skills.')
+        self.assertEqual(len(result['plan'].tasks), 2)
+        self.planner.invoke.assert_called_once()
+
+    def test_general_ranking_rejects_model_selected_project_matching(self):
+        self.node = planning_node(self.registry, PlanLimits(), self.planner, allow_approvals=True,
+                                  capability_filter=real_capabilities, remember_request=True)
+        self.planner.invoke.return_value = {'parsed': {'outcome': 'plan', 'response': 'Ready', 'plan': {
+            'goal': 'Rank employees', 'tasks': [{'task_id': 'rank', 'capability': 'matching.rank',
+                                                'description': 'Rank employees', 'inputs': {'project_id': 4}}],
+        }}}
+        result = self.turn('Find the highest performing employees in engineering.', project_id=4)
+        self.assertIsNone(result['plan'])
+        self.assertEqual(result['errors'][0].code, 'ranking_scope_mismatch')
+
+    def test_explicit_research_followup_is_not_consumed_as_an_entity_reply(self):
+        self.node = planning_node(self.registry, PlanLimits(), self.planner, allow_approvals=True,
+                                  capability_filter=real_capabilities, remember_request=True)
+        pending = {'request': 'Get a project requirement', 'task_id': 'lookup', 'field': 'project_id',
+                   'draft': {'goal': 'Read a requirement', 'tasks': [
+                       {'task_id': 'lookup', 'capability': 'project.get_requirement',
+                        'description': 'Read requirement', 'inputs': {'requirement_id': 3}},
+                   ]}}
+        result = self.turn('Based on the previous research, what should we try?', pending_request=pending,
+                           recent_results=[TaskResult(task_id='report', agent='research', capability='research.search',
+                                                      status='done', output={'status': 'completed'})])
+        self.assertEqual(result['plan'].tasks[0].capability, 'research.search')
+        self.assertIsNone(result['pending_request'])
+        self.planner.invoke.assert_not_called()
+
     def test_model_plan_binds_omitted_project_id_but_does_not_replace_a_different_id(self):
         task = {'task_id': 'lookup', 'capability': 'project.list_team_members', 'description': 'Look up assignments'}
         self.planner.invoke.return_value = {'parsed': {

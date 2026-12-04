@@ -49,6 +49,7 @@ class EmployeeListInput(PageInput):
     search: str | None = Field(default=None, max_length=255)
     department_id: int | None = Field(default=None, gt=0)
     skill: str | None = Field(default=None, max_length=150)
+    order_by: Literal['performance_score', 'experience_years', 'completed_projects'] | None = None
 
 
 class EmployeeCreateInput(Contract):
@@ -290,6 +291,7 @@ class EmployeeListOutput(Contract):
     total: int
     limit: int
     offset: int
+    order_by: Literal['performance_score', 'experience_years', 'completed_projects'] | None = None
 
 
 class EmployeeOutput(Contract):

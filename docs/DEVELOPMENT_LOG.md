@@ -1,5 +1,22 @@
 # Development log
 
+## 2026-12-04 — Supervisor intent routing
+
+- Pending drafts previously consumed almost any free-text turn, and planner
+  outputs without a usable action or question became generic clarifications.
+  The router now separates new requests, follow-ups and cancellations, keeps
+  schema-driven questions, and closes repeatedly unresolved drafts. Greetings
+  and simple reads bypass the planner, including supported minor typos.
+- General employee rankings use company-scoped recorded profile metrics,
+  with performance score as the default. Project-fit requests still use
+  Matching and require an authorized project. Both paths use the existing
+  capability validation and approval controls.
+- All 50 focused tests passed on disposable PostgreSQL and mocked providers.
+  Coverage included the 56-capability grounding matrix, checkpoint reopening,
+  company isolation, deterministic ranking and project approval. A separate
+  mocked regression confirmed a research follow-up can escape a pending
+  entity clarification. No live API requests were made.
+
 ## 2026-12-04 — Office cupboards and seated visits
 
 - Turned both cupboards toward the office and moved them closer to the back

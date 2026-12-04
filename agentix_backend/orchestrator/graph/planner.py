@@ -30,12 +30,12 @@ from orchestrator.core.supervisor_routing import (
 from .matching_followups import followup_decision
 from .clarifications import ENTITY_SELECTION, clarification_question, continue_draft, missing_input, specific_question
 from .entities import ENTITIES, EntityClarification, entity_lookup, resolve_plan_entities
+from .intent import conversational_intent, is_new_request, routing_text
 from .response_intent import count_request
 from .research_followups import research_followup
 
 PROMPT = Path(__file__).resolve().parents[1] / 'prompts' / 'supervisor.md'
 logger = logging.getLogger(__name__)
-GREETING = re.compile(r'(?:hi|hello|hey)(?: there)?[.!?\s]*', re.IGNORECASE)
 CAPABILITY_HELP = re.compile(r'(?:help|what can you do|how can you help)[.!?\s]*', re.IGNORECASE)
 SIMPLE_LIST = re.compile(
     r'(?:please\s+)?(?:list|show(?: me)?|display|count|how many|'
@@ -224,22 +224,66 @@ SAVE_RECOMMENDATIONS = re.compile(
 )
 NO_SAVE = re.compile(r"\b(?:do\s+not|don't|never|without|avoid|no)\b[^.!?\n]{0,60}\b(?:save|saving|persist|write|creat\w*)\b", re.IGNORECASE)
 DATE_REPLY = re.compile(r'\d{4}-\d{2}-\d{2}')
-RESET_REQUESTS = {'cancel', 'cancel request', 'never mind', 'nevermind', 'start over'}
 RANK_LOOKUP = re.compile(
-    r'(?:please\s+)?(?:find|recommend|rank)\s+(?:the\s+)?(?:best\s+)?employees\s+'
-    r'for\s+(?:(?:my|the)\s+project|project\s*#?\s*[0-9]{1,19})[.!?]*',
+    r'(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:find|show(?: me)?|recommend|rank|match)\s+'
+    r'(?:the\s+)?(?:(?:best|top)\s+)?(?:(?P<limit>[0-9]{1,3})\s+)?(?:employees|candidates|team members)'
+    r'\s+for\s+(?:(?:my|the)\s+)?project(?:[\s#]+(?P<project>[^.!?;\n]{1,255}))?[.!?]*',
+    re.I,
+)
+EMPLOYEE_RANKING = re.compile(
+    r'(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:(?:find|show(?: me)?|list|give me|rank)\s+)?'
+    r'(?:the\s+)?(?:(?:top|best)\s+)?(?:(?P<limit>[0-9]{1,3})\s+)?(?:employees|team members)'
+    r'(?:\s+(?:ranked\s+)?by\s+(?P<metric>performance(?: score)?|experience(?: years)?|completed projects))?[.!?]*',
     re.I,
 )
 
 
+def general_employee_ranking(request):
+    return (EMPLOYEE_TERMS.search(request) is not None
+            and re.search(r'\b(?:rank|top|best|highest)\b', request, re.I) is not None
+            and re.search(r'\b(?:project|fit|match(?:es|ing)?|same|that|it)\b', request, re.I) is None)
+
+
 def rank_lookup(request, visible, project_id):
-    if 'matching.rank' not in visible or not RANK_LOOKUP.fullmatch(request):
+    match = RANK_LOOKUP.fullmatch(request)
+    if not match or re.search(
+        r'\b(?:(?:and|then|also)\s+(?:show|list|rank|assign|save|create|send)|with|who|using|excluding)\b',
+        match['project'] or '', re.I,
+    ):
         return None
+    if 'matching.rank' not in visible:
+        return PlannerDecision(outcome='unsupported', response='Project matching is unavailable in your workspace.')
+    inputs = {}
+    if match['project']:
+        inputs['project_id'] = match['project'].strip()
+    elif project_id is not None:
+        inputs['project_id'] = project_id
+    if match['limit']:
+        inputs['top_n'] = min(25, max(1, int(match['limit'])))
     return PlannerDecision(outcome='plan', response='I’ll rank employees for the project.',
                            plan=ExecutionPlan(goal=request, tasks=[{
                                'task_id': 'rank', 'capability': 'matching.rank',
                                'description': 'Rank company employees for the project.',
-                               'inputs': {'project_id': project_id} if project_id is not None else {},
+                               'inputs': inputs,
+                           }]))
+
+
+def employee_ranking(request, visible):
+    match = EMPLOYEE_RANKING.fullmatch(request)
+    if not match or not (match['metric'] or re.search(r'\b(?:top|best|rank)\b', request, re.I)):
+        return None
+    capability = 'database.list_employees'
+    if capability not in visible:
+        return PlannerDecision(outcome='unsupported', response='Employee rankings are unavailable in your workspace.')
+    metric = (match['metric'] or 'performance').lower()
+    order_by = 'completed_projects' if metric.startswith('completed') else (
+        'experience_years' if metric.startswith('experience') else 'performance_score'
+    )
+    return PlannerDecision(outcome='plan', response='I’ll rank employees using their recorded company profile metrics.',
+                           plan=ExecutionPlan(goal=request, tasks=[{
+                               'task_id': 'employee_ranking', 'capability': capability,
+                               'description': f"Rank employees by {order_by.replace('_', ' ')}.",
+                               'inputs': {'order_by': order_by, 'limit': min(25, max(1, int(match['limit'] or 5)))},
                            }]))
 
 
@@ -358,7 +402,7 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
 
         if not request or len(request) > 4000:
             decision, error = failure('invalid_request', 'Provide a request of 1 to 4,000 characters.')
-        elif GREETING.fullmatch(request):
+        elif conversational_intent(request) == 'greeting':
             decision = PlannerDecision(outcome='direct_response', response='Hello! How can I help with your workspace?')
             pending_update = state.get('pending_request')
         elif CAPABILITY_HELP.fullmatch(request):
@@ -367,14 +411,19 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                 response='Ask me to look up workspace records, prepare a plan, or use a specialist available to you.',
             )
             pending_update = state.get('pending_request')
+        elif remember_request and conversational_intent(request) == 'cancel':
+            decision = PlannerDecision(outcome='direct_response', response='Pending request cleared.')
         else:
             visible = registry.visible(context, allow_approvals=allow_approvals)
             if capability_filter is not None:
                 allowed = capability_filter(registry, context)
                 visible = {name: item for name, item in visible.items() if name in allowed}
-            original, effective, requested_deadline, invalid_deadline = (
-                _pending_context(state, request, visible) if remember_request
-                else (request, request, *_requested_deadline(request))
+            pending = state.get('pending_request') if remember_request else None
+            if is_new_request(request, pending):
+                pending = None
+            normalized = routing_text(request)
+            original, effective, requested_deadline, invalid_deadline = _pending_context(
+                {'pending_request': pending}, request, visible,
             )
             workflow = remember_request and _create_and_match(effective, visible)
             trusted_deadline = context.project_deadline
@@ -411,13 +460,11 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             try:
                 verified_ranking = None
                 contextual = None
-                pending = state.get('pending_request') if remember_request else None
                 draft = continue_draft(pending, request, visible, project_id)
                 if remember_request:
                     contextual, verified_ranking = followup_decision(state, request, visible, context, project_id)
-                if remember_request and request.casefold().rstrip('.!') in RESET_REQUESTS:
-                    decision = PlannerDecision(outcome='direct_response', response='Pending request cleared.')
-                elif capability_filter is not None and (lookup := simple_read_decision(request, visible, project_id)):
+                if capability_filter is not None and (lookup := simple_read_decision(request, visible, project_id)
+                                                      or simple_read_decision(normalized, visible, project_id)):
                     decision = lookup
                 elif contextual is not None:
                     decision = contextual
@@ -425,24 +472,26 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                         metadata['checkpoint_ranking_save'] = True
                     if project_id is None and decision.plan:
                         project_id = decision.plan.tasks[-1].inputs.get('project_id')
-                elif remember_request and (lookup := rank_lookup(request, visible, project_id)):
+                elif remember_request and (lookup := rank_lookup(request, visible, project_id)
+                                           or rank_lookup(normalized, visible, project_id)
+                                           or employee_ranking(normalized, visible)):
                     decision = lookup
                     original = request
                     requested_deadline, invalid_deadline = _requested_deadline(request)
+                elif remember_request and (followup := research_followup(state, request, visible)):
+                    decision = followup
+                    metadata['checkpoint_research_followup'] = True
                 elif draft is not None:
                     decision = draft
                     if decision.outcome == 'clarification':
                         pending_update = pending
                 elif remember_request and ENTITY_SELECTION.fullmatch(request):
-                    decision = PlannerDecision(outcome='clarification', response='That selection is no longer active.')
+                    decision = PlannerDecision(outcome='direct_response', response='That selection is no longer active.')
                 elif remember_request and (lookup := entity_lookup(request, visible)):
                     decision = lookup
                     original = request
                 elif remember_request and pending and (lookup := rank_lookup(original, visible, project_id)):
                     decision = lookup
-                elif remember_request and (followup := research_followup(state, request, visible)):
-                    decision = followup
-                    metadata['checkpoint_research_followup'] = True
                 elif workflow and (requested_deadline is None or invalid_deadline):
                     decision = PlannerDecision(
                         outcome='clarification',
@@ -539,13 +588,20 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                             ),
                         )
                     elif capability_filter is not None and decision.outcome in {'direct_response', 'clarification'}:
-                        decision = PlannerDecision(
-                            outcome='clarification',
-                            response=(specific_question(decision.response) if decision.outcome == 'clarification'
-                                      else 'What workspace record or action should I use, and are there any filters or IDs to apply?'),
-                        )
+                        question = specific_question(decision.response) if decision.outcome == 'clarification' else None
+                        if question:
+                            decision = PlannerDecision(outcome='clarification', response=question)
+                        else:
+                            decision, error = failure('ungrounded_decision', 'I couldn’t identify an authorized action. Please name the operation and record you want.')
                 if decision.plan is not None:
                     stage = 'plan_validation'
+                    if (remember_request and general_employee_ranking(original)
+                            and any(task.capability == 'matching.rank' for task in decision.plan.tasks)):
+                        decision, error = failure(
+                            'ranking_scope_mismatch',
+                            'I couldn’t validate the general employee ranking. Specify a recorded metric such as performance or experience.',
+                        )
+                if decision.plan is not None:
                     plan = _bind_deadline_inputs(decision.plan, requested_deadline)
                     if remember_request:
                         plan, unresolved, resolved_projects = resolve_plan_entities(plan, visible, context)
@@ -695,10 +751,22 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             except ValueError:
                 decision, error = failure('invalid_plan', 'The proposed plan did not pass validation.')
 
+            repeated = pending and (
+                pending.get('question') == decision.response
+                or ('draft' not in pending and not (pending_update or {}).get('draft'))
+            )
+            attempts = (pending.get('attempts', 0) + 1) if repeated else 0
+            if (remember_request and decision.outcome == 'clarification' and attempts >= 3
+                    and not (pending_update or {}).get('entity_choices') and not ENTITY_SELECTION.fullmatch(request)):
+                decision = PlannerDecision(outcome='direct_response', response=(
+                    f'{decision.response} Please include that information when restating the operation.'
+                ))
+                pending_update = None
             if remember_request and decision.outcome == 'clarification' and contextual is None:
                 pending_update = {**(pending_update or {}), 'request': original, 'deadline': (
                     requested_deadline.isoformat() if requested_deadline else None
-                ), 'replies': [*(pending or {}).get('replies', [])[-2:], request[:700]] if pending else []}
+                ), 'question': decision.response, 'attempts': attempts,
+                    'replies': [*(pending or {}).get('replies', [])[-2:], request[:700]] if pending else []}
             elif remember_request and error and pending:
                 pending_update = pending
 
