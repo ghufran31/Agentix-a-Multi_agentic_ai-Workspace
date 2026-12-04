@@ -110,9 +110,28 @@ export function stepPedestrian(person, dt, shouldDock, random = Math.random, nei
         walk(person, person.destination, dt, neighbors)
         if (person.distance === person.destination) {
           person.rest = 1.4 + random() * 2.7
-          state(person, "paused")
+          person.seat = person.visit?.seat
+          state(person, person.seat ? "visitAlign" : "paused")
         }
       } else if (person.visit) face(person, person.visit.yaw, dt)
+      break
+    case "visitAlign":
+      if (dock || !person.visit) {
+        person.seat = undefined
+        state(person, "returning")
+      } else if (face(person, person.seat.yaw, dt)) state(person, "visitSit")
+      break
+    case "visitSit":
+      if (person.age >= SIT_TIME) state(person, dock || !person.visit ? "visitStand" : "visitSeated")
+      break
+    case "visitSeated":
+      if (dock || !person.visit) state(person, "visitStand")
+      break
+    case "visitStand":
+      if (person.age >= STAND_TIME) {
+        person.seat = undefined
+        state(person, "returning")
+      }
       break
     case "returning":
       if (person.distance > 0) walk(person, 0, dt, neighbors)
@@ -137,6 +156,10 @@ export function stepPedestrian(person, dt, shouldDock, random = Math.random, nei
 export function characterClip(person, status, supervisorPhase) {
   if (person.state === "standingUp" || person.state === "sittingDown") return person.state
   if (person.state === "paused" && person.visit?.gesture) return person.visit.gesture
+  const sofa = person.seat?.kind === "sofa"
+  if (person.state === "visitSit") return sofa ? "sofaSit" : "sittingDown"
+  if (person.state === "visitStand") return sofa ? "sofaRise" : "standingUp"
+  if (person.state === "visitSeated") return person.visit?.gesture ?? (sofa ? "sofaRelax" : "meetingListen")
   if (person.state !== "seated") return person.pace > 0 ? "walk" : "stand"
   if (status === "running") return supervisorPhase ?? "typing"
   if (status === "waiting_approval" || status === "queued" || status === "waiting_dependency") return "reading"

@@ -3,6 +3,7 @@ import test from "node:test"
 import { OFFICE_SPOTS, officeAgentStatus, supervisorPose } from "./officeState.js"
 import { characterClip, makePedestrian, WALK_SPEED } from "./officeMotion.js"
 import { advanceOffice, createSocialSchedule, outings } from "./officeSocial.js"
+import { CUPBOARDS, MEETING_CENTER, MEETING_SEATS, SOFA_SEATS } from "./officeFurnitureLayout.js"
 
 const ids = ["supervisor", "database", "project", "matching", "research", "rag", "gmail"]
 const dt = 1 / 60
@@ -26,52 +27,77 @@ function simulation(random = () => 0) {
   } }
 }
 
-test("two agents face each other and take turns before coffee and lounge visits", () => {
+test("meeting and lounge guests dock at different seats and take turns seated", () => {
   const { people, tick } = simulation()
   const turns = new Set()
   const visited = new Set()
   const gestures = new Set()
   let independentWalk = false
-  for (let frame = 0; frame < 9000; frame++) {
+  for (let frame = 0; frame < 12000; frame++) {
     tick()
     if (people.get("research").visit && people.get("project").pace > 0) independentWalk = true
-    if (people.get("research").state === "paused" && people.get("rag").state === "paused") {
-      const [a, b] = [people.get("research"), people.get("rag")]
-      if (Math.abs(a.yaw) < 0.001 && Math.abs(b.yaw - Math.PI) < 0.001) {
-        turns.add([characterClip(a, "idle"), characterClip(b, "idle")].join("/"))
-      }
+    const guests = [people.get("research"), people.get("rag")]
+    if (guests.every(person => person.state === "visitSeated")) {
+      turns.add(guests.map(person => characterClip(person, "idle")).join("/"))
     }
-    for (const { guests } of outings) for (const guest of guests) {
+    for (const { kind, guests } of outings) for (const guest of guests) {
       const person = people.get(guest.id)
-      if (person.state === "paused" && [person.x, person.z].every((value, i) => Math.abs(value - guest.points.at(-1)[i]) < 1e-9)) {
-        visited.add(guest.id)
+      if (person.state === (guest.seat ? "visitSeated" : "paused") &&
+        Math.hypot(person.x - guest.points.at(-1)[0], person.z - guest.points.at(-1)[1]) < 1e-9) {
+        if (guest.seat) assert.equal(person.yaw, guest.seat.yaw)
+        visited.add(`${kind}:${guest.id}`)
         gestures.add(characterClip(person, "idle"))
       }
     }
   }
-  assert.ok(turns.has("talk/listen"))
-  assert.ok(turns.has("listen/talk"))
-  assert.deepEqual([...visited].sort(), ["gmail", "matching", "rag", "research"])
+  assert.ok(turns.has("meetingTalk/meetingListen"))
+  assert.ok(turns.has("meetingListen/meetingTalk"))
+  assert.deepEqual([...visited].sort(), ["coffee:matching", "lounge:gmail", "lounge:matching", "meeting:rag", "meeting:research"])
   assert.ok(gestures.has("sip"))
-  assert.ok(gestures.has("relax"))
+  assert.ok(gestures.has("sofaTalk"))
+  assert.ok(gestures.has("sofaRelax"))
   assert.ok(independentWalk)
 })
 
-test("new work ends a meeting and both agents keep their own chairs", () => {
-  const { people, tick, statuses, schedule } = simulation()
-  const research = people.get("research")
-  for (let frame = 0; frame < 2700 && characterClip(research, "idle") !== "talk"; frame++) tick()
-  assert.equal(characterClip(research, "idle"), "talk")
-  statuses.set("research", "running")
-  tick()
-  assert.equal(research.state, "returning")
-  assert.equal(people.get("rag").state, "returning")
-  for (let frame = 0; frame < 1200 && schedule.session; frame++) tick()
-  assert.equal(schedule.session, null)
-  assert.equal(characterClip(research, "running"), "typing")
-  for (const id of ["research", "rag"]) {
-    const person = people.get(id)
-    assert.deepEqual([person.x, person.z], person.home.points[0])
+test("work interrupts either seated visit with a rise, collision-safe return and typing", () => {
+  for (const [kind, primary, secondary, rise] of [
+    ["meeting", "research", "rag", "standingUp"], ["lounge", "gmail", "matching", "sofaRise"],
+  ]) {
+    const { people, tick, statuses, schedule } = simulation()
+    schedule.remaining = outings.filter(outing => outing.kind === kind)
+    const guest = people.get(primary)
+    const seated = () => [primary, secondary].every(id => people.get(id).state === "visitSeated")
+    for (let frame = 0; frame < 2900 && !seated(); frame++) tick()
+    assert.ok(seated(), kind)
+    const dock = [guest.x, guest.z]
+    statuses.set(primary, "running")
+    tick()
+    assert.equal(characterClip(guest, "running"), rise)
+    assert.equal(people.get(secondary).state, "visitStand")
+    assert.deepEqual([guest.x, guest.z], dock)
+    for (let frame = 0; frame < 2400 && schedule.session; frame++) tick()
+    assert.equal(schedule.session, null)
+    assert.equal(characterClip(guest, "running"), "typing")
+    for (const id of [primary, secondary]) {
+      const person = people.get(id)
+      assert.deepEqual([person.x, person.z], person.home.points[0])
+    }
+  }
+})
+
+test("furniture keeps the cupboard backs inside the windows and seats face inward", () => {
+  for (const { x, z, turn } of CUPBOARDS) {
+    assert.equal(Math.cos(turn), -1)
+    assert.ok(z - 0.205 > -6.52 && Math.abs(x) + 0.775 < 9.85)
+  }
+  for (const { x, z, yaw } of MEETING_SEATS) {
+    const [dx, dz] = [MEETING_CENTER.x - x, MEETING_CENTER.z - z]
+    assert.ok(dx * Math.sin(yaw) + dz * Math.cos(yaw) > 1.5)
+  }
+  assert.ok(SOFA_SEATS.every(seat => seat.yaw === 0))
+  for (const { guests } of outings) {
+    const seats = guests.flatMap(({ seat }) => seat ? [seat] : [])
+    assert.equal(new Set(seats).size, seats.length)
   }
 })
 

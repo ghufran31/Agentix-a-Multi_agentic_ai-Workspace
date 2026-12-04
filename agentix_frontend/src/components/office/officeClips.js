@@ -1,6 +1,7 @@
 import { AnimationClip, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack } from "three"
 import { composePose, makeRig, pointBone } from "./officeRig.js"
 import { CHAIR_FRONT, SIT_TIME, STAND_TIME, STEP_CYCLE, WALK_SPEED } from "./officeMotion.js"
+import { CHAIR_HEIGHT, SOFA_HEIGHT } from "./officeFurnitureLayout.js"
 
 const cache = new WeakMap()
 const SIDES = ["L", "R"]
@@ -34,22 +35,41 @@ function plantFoot(rig, side, lengths, height, forward) {
 function sample(rig, lengths, name, ratio, seconds) {
   const walking = name === "walk"
   const stride = STEP_CYCLE * WALK_SPEED * 0.62
-  const transition = name === "standingUp" || name === "sittingDown"
+  const rising = name === "standingUp" || name === "sofaRise"
+  const transition = rising || name === "sittingDown" || name === "sofaSit"
   const planning = name === "planning"
   const coordinating = name === "coordinating"
   const casual = name === "casual"
-  const seat = name === "seated" || name === "typing" || name === "reading" || planning || coordinating || casual
-  const seatedness = seat ? 1 : transition ? smooth(name === "sittingDown" ? ratio : 1 - ratio) : 0
+  const sofa = name.startsWith("sofa")
+  const socialSeat = name.startsWith("meeting") || (sofa && !transition)
+  const seat = socialSeat || name === "seated" || name === "typing" || name === "reading" || planning || coordinating || casual
+  const seatedness = seat ? 1 : transition ? smooth(rising ? 1 - ratio : ratio) : 0
   const wave = walking ? Math.cos(ratio * 2 * Math.PI) : 0
   const beat = Math.sin(ratio * 2 * Math.PI)
   const speaking = name === "talk" ? Math.sin(Math.PI * ratio) ** 2 : 0
   const sip = name === "sip" ? smooth(Math.min(1, ratio * 4, (1 - ratio) * 3)) : 0
-  rig.scene.position.set(0, (0.63 - rig.hipHeight) * seatedness
+  const hipHeight = (sofa ? SOFA_HEIGHT : CHAIR_HEIGHT) + 0.04
+  rig.scene.position.set(0, (hipHeight - rig.hipHeight) * seatedness
     - (walking ? 0.046 + 0.019 * Math.cos(ratio * 4 * Math.PI) : 0.008 * (1 - seatedness)),
   -CHAIR_FRONT * seatedness)
   for (const { bone, local } of rig.bones.values()) bone.quaternion.copy(local)
   if (seat) {
     composePose(rig, name === "typing" || coordinating ? "working" : name === "reading" || planning ? "reading" : "idle", seconds)
+    if (socialSeat) {
+      const gesture = name.endsWith("Talk") ? Math.sin(Math.PI * ratio) ** 2 : 0
+      const head = rig.bones.get("Head").bone
+      const chest = rig.bones.get("Chest").bone
+      head.rotateY((sofa ? 0.20 : 0.11) * beat)
+      head.rotateX((1 - Math.cos(ratio * 2 * Math.PI)) * (gesture ? 0.022 : 0.045))
+      chest.rotateX(sofa ? -0.065 : 0.04 * gesture)
+      for (const [index, side] of SIDES.entries()) {
+        const sign = index === 0 ? 1 : -1
+        const lift = side === "R" ? gesture : gesture * 0.22
+        pointBone(rig, `UpperArm.${side}`, sign * (0.14 + lift * 0.13), -1, 0.17 + lift * 0.23)
+        pointBone(rig, `LowerArm.${side}`, -sign * (0.18 - lift * 0.43), -0.32 + lift, 1)
+        pointBone(rig, `Hand.${side}`, -sign * 0.08, -0.21 + lift * 0.5, 1)
+      }
+    }
     if (planning || coordinating || casual) {
       const head = rig.bones.get("Head").bone
       head.rotateY(beat * (casual ? 0.14 : 0.10))
@@ -71,11 +91,6 @@ function sample(rig, lengths, name, ratio, seconds) {
     if (name === "talk") head.rotateX(beat * speaking * 0.09)
     if (name === "listen") head.rotateX((1 - Math.cos(ratio * 2 * Math.PI)) * 0.055)
     if (name === "sip") head.rotateX(-sip * 0.12)
-    if (name === "relax") {
-      const sway = Math.sin(ratio * 2 * Math.PI)
-      chest.rotateZ(sway * 0.034)
-      head.rotateY(sway * 0.16)
-    }
   }
   for (const [index, side] of SIDES.entries()) {
     const phase = (ratio + index * 0.5) % 1
@@ -96,7 +111,9 @@ export function officeClips(source) {
   for (const [name, duration] of Object.entries({
     walk: STEP_CYCLE, stand: 2.4, standingUp: STAND_TIME, sittingDown: SIT_TIME,
     seated: 0.5, typing: Math.PI, reading: 0.5, talk: 2, listen: 2,
-    casual: 4, planning: 3.6, coordinating: Math.PI, sip: 3.2, relax: 4,
+    casual: 4, planning: 3.6, coordinating: Math.PI, sip: 3.2,
+    meetingTalk: 2.4, meetingListen: 2.4, sofaRelax: 3.4, sofaTalk: 2.4,
+    sofaSit: SIT_TIME, sofaRise: STAND_TIME,
   })) {
     const times = []
     const positions = []

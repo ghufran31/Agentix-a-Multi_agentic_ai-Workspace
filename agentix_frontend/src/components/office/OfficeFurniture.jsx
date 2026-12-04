@@ -1,3 +1,5 @@
+import { CHAIR_HEIGHT, CUPBOARDS, LOUNGE_CENTER, MEETING_CENTER, MEETING_SEATS, SOFA_HEIGHT, SOFA_SEATS } from "./officeFurnitureLayout"
+
 const COLOR = {
   cream: "#f8f6f0", floor: "#e8d4b8", floorLine: "#d8c1a2", metal: "#303a4b",
   wall: "#b6c7cd", window: "#a7d5e6", slate: "#4e657d", white: "#fffdf7",
@@ -74,7 +76,7 @@ function Chair({ at, color = COLOR.slate, turn = 0 }) {
     <group position={at} rotation={[0, turn, 0]}>
       <Cylinder at={[0, 0.06, 0]} dimensions={[0.32, 0.32, 0.08, 10]} color={COLOR.metal} />
       <Cylinder at={[0, 0.29, 0]} dimensions={[0.06, 0.06, 0.42, 8]} color={COLOR.metal} />
-      <Box at={[0, 0.52, 0]} size={[0.59, 0.14, 0.58]} color={color} />
+      <Box at={[0, CHAIR_HEIGHT - 0.07, 0]} size={[0.59, 0.14, 0.58]} color={color} />
       <Box at={[0, 0.82, -0.28]} size={[0.59, 0.57, 0.10]} color={color} />
     </group>
   )
@@ -118,9 +120,9 @@ export function Workstation({ spot, running, reserved = false }) {
   )
 }
 
-function Shelf({ x, z }) {
+function Shelf({ x, z, turn }) {
   return (
-    <group position={[x, 0, z]}>
+    <group position={[x, 0, z]} rotation={[0, turn, 0]}>
       <Box at={[0, 0.86, 0.15]} size={[1.55, 1.72, 0.07]} color={COLOR.wood} />
       {[0.12, 0.62, 1.12, 1.68].map(height => (
         <Box key={height} at={[0, height, 0]} size={[1.55, 0.075, 0.41]} color={COLOR.wood} />
@@ -136,12 +138,12 @@ function Shelf({ x, z }) {
 
 function Meeting() {
   return (
-    <group position={[-7.25, 0, 3.25]}>
+    <group position={[MEETING_CENTER.x, 0, MEETING_CENTER.z]}>
       <Box at={[0, 0.012, 0.15]} size={[3.8, 0.02, 3.95]} color="#9caeac" />
       <Cylinder at={[0, 0.38, 0]} dimensions={[0.20, 0.28, 0.76, 10]} color={COLOR.metal} />
       <Cylinder at={[0, 0.78, 0]} dimensions={[1.06, 1.06, 0.13, 24]} color={COLOR.wood} />
-      {[0, Math.PI / 2, Math.PI, Math.PI * 1.5].map(angle => (
-        <Chair key={angle} at={[Math.sin(angle) * 1.34, 0, Math.cos(angle) * -1.34]} turn={-angle} />
+      {MEETING_SEATS.map(({ x, z, yaw }) => (
+        <Chair key={yaw} at={[x - MEETING_CENTER.x, 0, z - MEETING_CENTER.z]} turn={yaw} />
       ))}
       <Box at={[0, 0.87, 0]} size={[0.38, 0.028, 0.28]} color={COLOR.cream} />
     </group>
@@ -165,15 +167,15 @@ function Kitchen() {
 
 function Lounge() {
   return (
-    <group position={[7.5, 0, 2.35]}>
+    <group position={[LOUNGE_CENTER.x, 0, LOUNGE_CENTER.z]}>
       <Box at={[0, 0.015, 0]} size={[4.18, 0.025, 3.35]} color="#aeb4c7" />
       <Box at={[0, 0.28, -0.95]} size={[2.78, 0.46, 0.89]} color="#6c839a" />
       <Box at={[0, 0.73, -1.29]} size={[2.78, 0.56, 0.26]} color="#879cae" />
       {[-1.32, 1.32].map(edge => (
         <Box key={edge} at={[edge, 0.61, -0.95]} size={[0.26, 0.34, 0.87]} color="#879cae" />
       ))}
-      {[-0.79, 0, 0.79].map(offset => (
-        <Box key={offset} at={[offset, 0.55, -0.9]} size={[0.75, 0.17, 0.61]} color="#adc1ca" />
+      {SOFA_SEATS.map(({ x }) => (
+        <Box key={x} at={[x - LOUNGE_CENTER.x, SOFA_HEIGHT - 0.085, -0.9]} size={[0.75, 0.17, 0.61]} color="#adc1ca" />
       ))}
       <Cylinder at={[0, 0.18, 0.37]} dimensions={[0.67, 0.55, 0.36, 20]} color={COLOR.wood} />
       <Box at={[-0.19, 0.37, 0.27]} size={[0.26, 0.04, 0.31]} color={COLOR.cream} />
@@ -194,8 +196,7 @@ export function OfficeFurniture() {
       <GlassWall x={-4.8} z={-3.88} length={4.46} rotation={Math.PI / 2} />
       <GlassWall x={-8.82} z={-1.29} length={1.62} />
       <GlassWall x={-5.65} z={-1.29} length={1.69} />
-      <Shelf x={-7.65} z={-5.85} />
-      <Shelf x={3.22} z={-5.94} />
+      {CUPBOARDS.map(cupboard => <Shelf key={cupboard.x} {...cupboard} />)}
       <Box at={[0, 0.012, -0.25]} size={[9.75, 0.021, 7.85]} color="#eee9dd" />
       <Box at={[-4.91, 0.025, 3.49]} size={[0.08, 0.025, 3.95]} color={COLOR.wall} />
       <Meeting />

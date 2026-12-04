@@ -1,19 +1,30 @@
-import { stepPedestrian } from "./officeMotion.js"
+import { MEETING_SEATS, SOFA_SEATS } from "./officeFurnitureLayout.js"
+import { CHAIR_FRONT, stepPedestrian } from "./officeMotion.js"
 
 export const workStatuses = new Set(["queued", "waiting_dependency", "running", "waiting_approval"])
 
-// Reserved standing marks and clear approaches keep shared visits away from
-// workstation chairs. Local walks stay within their own workstation aisles.
+function seatedGuest(id, seat, approach) {
+  const dock = [seat.x + Math.sin(seat.yaw) * CHAIR_FRONT, seat.z + Math.cos(seat.yaw) * CHAIR_FRONT]
+  return { id, seat, yaw: seat.yaw, points: [...approach(dock), dock] }
+}
+
+// Each seat has its own approach. Visitors reverse the same path after standing.
 export const outings = [
   {
     kind: "meeting", duration: 6,
     guests: [
-      { id: "research", points: [[-4.53, 1.77], [-4.53, 2.03], [-5.16, 2.03]], yaw: 0 },
-      { id: "rag", points: [[1.22, 1.77], [1.22, 3.25], [-5.16, 3.25]], yaw: Math.PI },
+      seatedGuest("research", MEETING_SEATS[0], ([, z]) => [[-4.53, 1.77], [-4.53, z]]),
+      seatedGuest("rag", MEETING_SEATS[1], ([x]) => [[1.22, 1.77], [1.22, 3.25], [-4.85, 3.25], [-4.85, 3.96], [x, 3.96]]),
     ],
   },
   { kind: "coffee", duration: 5, guests: [{ id: "matching", points: [[4.02, -2.23], [4.02, -3.9], [7.25, -3.9]], yaw: Math.PI }] },
-  { kind: "lounge", duration: 5, guests: [{ id: "gmail", points: [[4.02, 1.77], [4.02, 0.68], [5.7, 0.68]], yaw: 0.85 }] },
+  {
+    kind: "lounge", duration: 5,
+    guests: [
+      seatedGuest("gmail", SOFA_SEATS[0], ([x]) => [[4.02, 1.77], [4.02, 1.99], [x, 1.99]]),
+      seatedGuest("matching", SOFA_SEATS[2], ([x]) => [[4.02, -2.23], [4.02, -3.55], [9.18, -3.55], [9.18, 1.99], [x, 1.99]]),
+    ],
+  },
 ]
 
 export function createSocialSchedule(random = Math.random) {
@@ -68,14 +79,14 @@ export function advanceSocialSchedule(schedule, people, statuses, dt, random = M
     for (const guest of guests) people.get(guest.id).visit = { ...guest }
     session.phase = "visiting"
   }
-  if (session.phase !== "visiting" || !guests.every(({ id, yaw }) => {
+  if (session.phase !== "visiting" || !guests.every(({ id, yaw, seat }) => {
     const person = people.get(id)
-    return person.state === "paused" && Math.abs(person.yaw - yaw) < 0.01
+    return person.state === (seat ? "visitSeated" : "paused") && Math.abs(person.yaw - yaw) < 0.01
   })) return
   for (const [index, guest] of guests.entries()) {
-    const gesture = kind === "meeting"
-      ? (Math.floor(session.elapsed / 2) % guests.length === index ? "talk" : "listen")
-      : (kind === "coffee" ? "sip" : "relax")
+    const speaking = Math.floor(session.elapsed / 2.4) % guests.length === index
+    const gesture = kind === "meeting" ? (speaking ? "meetingTalk" : "meetingListen")
+      : kind === "lounge" ? (speaking ? "sofaTalk" : "sofaRelax") : "sip"
     people.get(guest.id).visit.gesture = gesture
   }
   session.elapsed += dt

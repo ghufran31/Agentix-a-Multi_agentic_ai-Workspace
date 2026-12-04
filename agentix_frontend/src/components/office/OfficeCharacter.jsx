@@ -12,7 +12,7 @@ function makePlayback(source) {
   const mixer = new AnimationMixer(scene)
   const actions = Object.fromEntries(Object.entries(officeClips(source)).map(([name, clip]) => {
     const action = mixer.clipAction(clip)
-    if (name === "standingUp" || name === "sittingDown") {
+    if (["standingUp", "sittingDown", "sofaSit", "sofaRise"].includes(name)) {
       action.setLoop(LoopOnce, 1)
       action.clampWhenFinished = true
     }
@@ -95,7 +95,7 @@ export function OfficeCharacter({ spot, ordinal, status, selected, onSelect, mot
     const position = label.current.position
     label.current.pose = clip
     position[0] = person.x + Math.sin(person.yaw) * playback.scene.position.z
-    position[1] = 2.08 + (person.state === "seated" ? 0 : Math.max(0, 0.33 + playback.scene.position.y))
+    position[1] = 2.08 + (person.state === "seated" || person.state === "visitSeated" ? 0 : Math.max(0, 0.33 + playback.scene.position.y))
     position[2] = person.z + Math.cos(person.yaw) * playback.scene.position.z
     if (motion && (current.fade > 0 || person.state !== "seated" ||
       clip === "typing" || clip === "planning" || clip === "coordinating" || clip === "casual")) invalidate()

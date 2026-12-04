@@ -1,5 +1,16 @@
 # Development log
 
+## 2026-12-04 — Office cupboards and seated visits
+
+- Turned both cupboards toward the office and moved them closer to the back
+  wall with clearance from the window frame. Meeting chairs face the table.
+- Meeting and lounge visitors sit in separate places, alternate seated
+  gestures, and stand before returning to their desks. Seat height and
+  approach coordinates are shared with the furniture layout.
+- All 20 focused frontend tests passed. Chrome showed the repositioned
+  cupboards and both sets of seated guests, then confirmed their return to
+  typing after synthetic task assignments. Idle activity remains client-side.
+
 ## 2026-12-04 — Frosted office name tags
 
 - Floating agent names reuse the shared glass style with a darker translucent

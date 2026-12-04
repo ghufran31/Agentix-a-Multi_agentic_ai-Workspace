@@ -6,6 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { composePose, handAttachmentScale, makeRig } from "./officeRig.js"
 import { officeClips } from "./officeClips.js"
 import { STEP_CYCLE, WALK_SPEED } from "./officeMotion.js"
+import { CHAIR_HEIGHT, SOFA_HEIGHT } from "./officeFurnitureLayout.js"
 
 test("local office character GLBs bind their seated and working poses", async () => {
   // The Node loader only needs image dimensions for this geometry and skeleton check.
@@ -39,6 +40,16 @@ test("local office character GLBs bind their seated and working poses", async ()
       mixer.stopAllAction()
     }
     const ankle = rig.bones.get("Foot.L").bone
+    for (const [clip, cushion] of [[clips.meetingTalk, CHAIR_HEIGHT], [clips.meetingListen, CHAIR_HEIGHT],
+      [clips.sofaTalk, SOFA_HEIGHT], [clips.sofaRelax, SOFA_HEIGHT]]) {
+      mixer.clipAction(clip).play()
+      mixer.setTime(clip.duration / 2)
+      const hip = rig.bones.get("UpperLeg.L").bone.getWorldPosition(new Vector3())
+      assert.ok(Math.abs(hip.y - cushion - 0.04) < 0.02, clip.name)
+      assert.ok(Math.abs(ankle.getWorldPosition(new Vector3()).y - 0.025) < 0.025, clip.name)
+      mixer.stopAllAction()
+    }
+
     mixer.clipAction(clips.walk).play()
     mixer.setTime(STEP_CYCLE * 0.1)
     const first = ankle.getWorldPosition(new Vector3())
