@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-04 — Workspace environment guidance
+
+- Documented concurrency, specialist model overrides, and token pricing in the
+  backend environment templates and Dokploy guide. Start with parallelism of
+  two on the current Oracle VPS (2 vCPUs, 12 GB RAM). The default remains four.
+- Configuration checks confirmed blank LLM settings parse as empty maps and
+  Compose passes defaults and example overrides to both web and worker.
+
 ## 2026-12-04 — Workspace actions, recovery, and performance
 
 - Workspace chat now offers context-aware actions from authorized, completed

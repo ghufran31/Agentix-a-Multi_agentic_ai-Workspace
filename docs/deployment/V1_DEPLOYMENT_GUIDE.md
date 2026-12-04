@@ -33,6 +33,33 @@ Use the existing application's **Environment** editor and [production example](.
 
 Register the exact callback, including its trailing slash, in the Google OAuth web client. The frontend integration URL also defines the allowed browser origin for the one-time OAuth handoff. Keep the client secret and token encryption key on the backend. For a first-time integration, generate a Fernet key with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` in a private terminal and store it securely. [Google OAuth setup](../GOOGLE_OAUTH_SETUP.md) · [Google web server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server)
 
+### Workspace concurrency and model settings
+
+Set `AGENTIX_WORKFLOW_PARALLELISM=2` initially on the current Oracle VPS
+(2 vCPUs, 12 GB RAM). This caps concurrent tasks per workflow. The default is
+`4`, and Django clamps integer values to the supported range of 1–16.
+
+Leave both optional settings blank to use empty maps. A blank
+`LLM_TASK_MODELS` keeps the configured specialist defaults. A blank
+`LLM_PRICING_USD_PER_MILLION` omits estimated costs. Nonempty values must be
+JSON objects. Example values for a Compose environment file are shown below.
+
+```dotenv
+AGENTIX_WORKFLOW_PARALLELISM=2
+LLM_TASK_MODELS='{"project.plan":{"provider":"groq","model":"openai/gpt-oss-120b"}}'
+LLM_PRICING_USD_PER_MILLION='{"groq:openai/gpt-oss-120b":{"input":0.5,"output":1.0}}'
+```
+
+Model overrides are keyed by specialist capability and use `provider` and
+`model` strings. Supported providers are `groq`, `gemini`, `openrouter`,
+and `cerebras`. Pricing is keyed by `provider:model` and requires both
+`input` and `output` rates in USD per million tokens. Replace the
+illustrative rates with verified rates for your account. An estimate requires
+both rates and reported input and output token counts.
+
+Compose passes all three settings to Django web and the execution worker
+through their shared backend environment.
+
 ## Frontend build arguments
 
 The frontend Dockerfile uses the production URLs below when Dokploy omits the build arguments or passes empty values. To use different endpoints, set non-empty values in **Environment → Build Time Arguments** in the Dokploy Application. Vite embeds the URLs at build time, so changing either value requires rebuilding the image.
