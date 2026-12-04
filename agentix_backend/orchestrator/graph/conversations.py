@@ -14,6 +14,7 @@ from projects.models import Project
 
 from .approvals import ApprovalDecision, ApprovalRequest
 from .builder import build_persistent_graph
+from .clarifications import project_reply_id
 from .events import stream_execution
 
 _PROJECT_REFERENCE = re.compile(
@@ -128,6 +129,12 @@ class SupervisorConversations:
                 raise ConversationConflict('Resolve the current execution before starting a new turn.')
             data = {'request': request, 'execution_id': execution_id or uuid4().hex, 'thread_id': thread_id}
             mentioned_ids = _mentioned_project_ids(request) if self._mode == 'real' and project_id is None else set()
+            pending = snapshot.values.get('pending_request') or {}
+            selecting_for_draft = self._mode == 'real' and pending.get('field') == 'project_id'
+            clarifying_project = self._mode == 'real' and pending and project_reply_id(request) is not None
+            if selecting_for_draft and project_id is None and not mentioned_ids:
+                if identifier := project_reply_id(request):
+                    mentioned_ids = {identifier}
             if len(mentioned_ids) == 1:
                 mentioned_id = next(iter(mentioned_ids))
                 if mentioned_id is not None and 0 < mentioned_id <= _MAX_PROJECT_ID:
@@ -140,12 +147,15 @@ class SupervisorConversations:
                     pk=effective_project, company_id=context.company_id,
                 ).only('deadline').first()
                 if project is None:
-                    raise PermissionDenied('The project is outside the authenticated scope.')
-                context = replace(
-                    context,
-                    project_deadline=project.deadline.isoformat() if project.deadline else None,
-                )
-                data['project_id'] = effective_project
+                    if not clarifying_project or not selecting_project:
+                        raise PermissionDenied('The project is outside the authenticated scope.')
+                    project_id = None
+                else:
+                    context = replace(
+                        context,
+                        project_deadline=project.deadline.isoformat() if project.deadline else None,
+                    )
+                    data['project_id'] = effective_project
             if selecting_project:
                 data.update(project_id=project_id, project_requirements={})
             if project_requirements is not None:

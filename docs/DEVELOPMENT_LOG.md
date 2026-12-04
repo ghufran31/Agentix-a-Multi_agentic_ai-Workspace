@@ -1,5 +1,23 @@
 # Development log
 
+## 2026-12-04 — Supervisor clarification and continuation
+
+- Reproduced the matching follow-up failure with a mocked planner on
+  PostgreSQL. A saved clarification retained only the request and deadline,
+  so the next turn planned again and could fail input validation.
+- Live planning now checkpoints a draft and its missing required input.
+  The Supervisor asks for that field, validates the reply against the
+  capability schema, and resumes the same operation. Broad or ambiguous
+  clarifications retain a bounded history of replies.
+- Project replies are checked against the active company before binding.
+  Unavailable projects keep the clarification open without revealing
+  whether they exist elsewhere. Dispatch still uses the existing validation,
+  authorization, and approval gates.
+- The broader offline run passed 60 tests and skipped 11 that require the
+  `test_Agentix` database name. All 15 tests in the separate disposable
+  `test_Agentix` run passed, including those approval and transaction tests.
+  The opaque Gmail ID schema check also passed. No live provider calls.
+
 ## 2026-12-03 — Manual Workspace Projects redesign
 
 - Redesigned the project directory, detail page, and forms with local light

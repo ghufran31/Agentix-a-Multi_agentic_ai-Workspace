@@ -26,6 +26,7 @@ from orchestrator.core.supervisor_routing import (
     PROVIDER_EXCEPTIONS, invoke_with_fallback, provider_failure,
 )
 from .matching_followups import followup_decision
+from .clarifications import clarification_question, continue_draft, missing_input, specific_question
 from .response_intent import count_request
 
 PROMPT = Path(__file__).resolve().parents[1] / 'prompts' / 'supervisor.md'
@@ -215,6 +216,22 @@ SAVE_RECOMMENDATIONS = re.compile(
 NO_SAVE = re.compile(r"\b(?:do\s+not|don't|never|without|avoid|no)\b[^.!?\n]{0,60}\b(?:save|saving|persist|write|creat\w*)\b", re.IGNORECASE)
 DATE_REPLY = re.compile(r'\d{4}-\d{2}-\d{2}')
 RESET_REQUESTS = {'cancel', 'cancel request', 'never mind', 'nevermind', 'start over'}
+RANK_LOOKUP = re.compile(
+    r'(?:please\s+)?(?:find|recommend|rank)\s+(?:the\s+)?(?:best\s+)?employees\s+'
+    r'for\s+(?:(?:my|the)\s+project|project\s*#?\s*[0-9]{1,19})[.!?]*',
+    re.I,
+)
+
+
+def rank_lookup(request, visible, project_id):
+    if 'matching.rank' not in visible or not RANK_LOOKUP.fullmatch(request):
+        return None
+    return PlannerDecision(outcome='plan', response='I’ll rank employees for the project.',
+                           plan=ExecutionPlan(goal=request, tasks=[{
+                               'task_id': 'rank', 'capability': 'matching.rank',
+                               'description': 'Rank company employees for the project.',
+                               'inputs': {'project_id': project_id} if project_id is not None else {},
+                           }]))
 
 
 def _create_and_match(request, visible):
@@ -273,7 +290,10 @@ def _pending_context(state, request, visible):
         supplied, invalid = _requested_deadline(f'deadline: {request}')
     if saved and supplied and saved != supplied:
         return original, original, saved, True
-    effective = original if DATE_REPLY.fullmatch(request) else f'{original}\nClarification reply: {request}'
+    replies = [*pending.get('replies', [])[-2:], request[:700]]
+    effective = original if DATE_REPLY.fullmatch(request) else (
+        original + '\nClarification replies: ' + ' | '.join(replies)
+    )
     return original, effective, saved or supplied, invalid
 
 
@@ -404,6 +424,8 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             try:
                 verified_ranking = None
                 contextual = None
+                pending = state.get('pending_request') if remember_request else None
+                draft = continue_draft(pending, request, visible, project_id)
                 if remember_request:
                     contextual, verified_ranking = followup_decision(state, request, visible, context, project_id)
                 if remember_request and request.casefold().rstrip('.!') in RESET_REQUESTS:
@@ -416,6 +438,14 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                         metadata['checkpoint_ranking_save'] = True
                     if project_id is None and decision.plan:
                         project_id = decision.plan.tasks[-1].inputs.get('project_id')
+                elif remember_request and (lookup := rank_lookup(request, visible, project_id)):
+                    decision = lookup
+                    original = request
+                    requested_deadline, invalid_deadline = _requested_deadline(request)
+                elif draft is not None:
+                    decision = draft
+                elif remember_request and pending and (lookup := rank_lookup(original, visible, project_id)):
+                    decision = lookup
                 elif workflow and (requested_deadline is None or invalid_deadline):
                     decision = PlannerDecision(
                         outcome='clarification',
@@ -491,7 +521,8 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                     elif capability_filter is not None and decision.outcome in {'direct_response', 'clarification'}:
                         decision = PlannerDecision(
                             outcome='clarification',
-                            response='What workspace record or action should I use, and are there any filters or IDs to apply?',
+                            response=(specific_question(decision.response) if decision.outcome == 'clarification'
+                                      else 'What workspace record or action should I use, and are there any filters or IDs to apply?'),
                         )
                 if decision.plan is not None:
                     stage = 'plan_validation'
@@ -517,6 +548,16 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                                 or task.inputs.get('project_id') != project_id
                             )
                         ):
+                            if remember_request:
+                                draft_tasks = [
+                                    item.model_copy(update={'inputs': {
+                                        key: value for key, value in item.inputs.items() if key != 'project_id'
+                                    }}) if item.task_id == task.task_id else item for item in plan.tasks
+                                ]
+                                pending_update = {
+                                    'draft': plan.model_copy(update={'tasks': draft_tasks}).model_dump(mode='json'),
+                                    'task_id': task.task_id, 'field': 'project_id',
+                                }
                             decision = PlannerDecision(
                                 outcome='clarification',
                                 response='Which authorized project should I use?',
@@ -600,15 +641,23 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                 decision, error = failure('invalid_model_output', 'The planner returned an invalid decision.')
             except PlanValidationFailure as exc:
                 metadata['plan_validation'] = exc.diagnostic
-                record_failure('invalid_plan', 'plan_validation', exc)
-                decision, error = failure('invalid_plan', 'The proposed plan did not pass validation.')
+                omitted = missing_input(plan, exc.diagnostic) if remember_request else None
+                if omitted:
+                    task, field = omitted
+                    pending_update = {'draft': plan.model_dump(mode='json'), 'task_id': task.task_id, 'field': field}
+                    decision = PlannerDecision(outcome='clarification', response=clarification_question(task, field))
+                else:
+                    record_failure('invalid_plan', 'plan_validation', exc)
+                    decision, error = failure('invalid_plan', 'The proposed plan did not pass validation.')
             except ValueError:
                 decision, error = failure('invalid_plan', 'The proposed plan did not pass validation.')
 
             if remember_request and decision.outcome == 'clarification' and contextual is None:
-                pending_update = {'request': original, 'deadline': (
+                pending_update = {**(pending_update or {}), 'request': original, 'deadline': (
                     requested_deadline.isoformat() if requested_deadline else None
-                )}
+                ), 'replies': [*(pending or {}).get('replies', [])[-2:], request[:700]] if pending else []}
+            elif remember_request and error and pending:
+                pending_update = pending
 
         return {
             **({'pending_request': pending_update} if remember_request else {}),

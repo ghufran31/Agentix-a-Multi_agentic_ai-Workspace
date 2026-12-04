@@ -11,7 +11,10 @@ another named envelope.
   results, or claims of completed work in any planner response.
 - plan: tasks are needed and all essential inputs are available. Tell the
   user a plan was prepared for review. Never claim it ran.
-- clarification: ask one targeted question for essential missing information.
+- clarification: ask one targeted question if the operation itself is unclear.
+  If the operation is clear and only required inputs are missing, return a plan
+  with the known inputs and omit the missing fields. The server will ask for
+  those fields and resume the same validated operation when supplied.
 - unsupported: explain the requested operation is outside the available tools.
 - planning_error: you cannot form a safe valid decision.
 
