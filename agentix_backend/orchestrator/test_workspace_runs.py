@@ -144,8 +144,10 @@ class WorkspaceRunTests(APITestCase):
         run = claim_next_run()
         research = TaskResult(task_id='research', agent='research', capability='research.search',
                               status='done', output={
-                                  'sources': [{'url': 'https://example.com'}],
-                                  'summary': {'findings': [{'claim': 'The release adds offline support. <think>private</think>'}]},
+                                  'sources': [{'url': 'https://example.com/', 'title': 'Fixture release notes',
+                                               'provider': 'webpage', 'excerpt': 'Offline support'}],
+                                  'summary': {'findings': [{'claim': 'The release adds offline support. <think>private</think>',
+                                                            'urls': ['https://example.com/']}]},
                               })
         blocked = TaskResult(task_id='rank', agent='matching', capability='matching.rank',
                              status='blocked', error=ExecutionError(code='approval_rejected',

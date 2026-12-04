@@ -18,6 +18,20 @@ export function applyLiveEvent(run, event) {
     case "run.queued": return { ...initialRun, id, status: "queued" }
     case "run.started":
     case "run.resumed": return { ...run, status: "running" }
+    case "run.retry_queued": {
+      const affected = new Set(data.task_ids ?? [])
+      for (let size = -1; size !== affected.size;) {
+        size = affected.size
+        for (const task of run.tasks) {
+          if (task.status === "blocked" && (!task.error || task.error === "prerequisite failed") &&
+              task.dependencies?.some(id => affected.has(id))) affected.add(task.id)
+        }
+      }
+      return { ...run, status: "queued", messageId: undefined, response: "", error: "", metrics: undefined,
+        retryTaskIds: [], approval: null, tasks: run.tasks.map(task => affected.has(task.id)
+          ? { ...task, status: task.dependencies?.length ? "waiting_dependency" : "queued",
+            error: undefined, startedAt: undefined, completedAt: undefined, tools: [] } : task) }
+    }
     case "planner_decision": return { ...run, stage: label(data.status), error: label(data.error_code) }
     case "plan_summary": return {
       ...run, tasks: (data.tasks ?? []).map(task => ({
@@ -35,11 +49,11 @@ export function applyLiveEvent(run, event) {
       tools: data.tools?.length
         ? data.tools.map(name => ({ name, status: "completed" }))
         : taskTools?.map(tool => ({ ...tool, status: "completed" })) })
-    case "agent_completed": return patchTask({ status: "completed", completedAt: timestamp })
+    case "agent_completed": return patchTask({ status: "completed", completedAt: timestamp, metrics: data.metrics })
     case "agent_failed":
     case "task_blocked": return patchTask({
       status: type === "agent_failed" ? "failed" : "blocked", completedAt: timestamp, error: label(data.error_code),
-      tools: taskTools?.map(tool => ({ ...tool, status: "failed" })),
+        tools: taskTools?.map(tool => ({ ...tool, status: "failed" })), metrics: data.metrics,
     })
     case "approval_requested": return {
       ...patchTask({ status: "waiting_approval" }), status: "waiting",
@@ -58,6 +72,8 @@ export function applyLiveEvent(run, event) {
     case "run.cancelled":
       return { ...run, status: type.split(".")[1], response: data.text ?? run.response,
         messageId: data.message_id, entityChoices: data.entity_choices, error: label(data.error_code),
+        suggestedActions: data.suggested_actions,
+        retryTaskIds: data.retry_task_ids ?? [], metrics: data.metrics,
         approval: run.approval?.status === "pending" || run.approval?.status === "submitted"
           ? { ...run.approval, status: type === "run.cancelled" ? "cancelled" : "closed" } : run.approval,
         tasks: run.tasks.map(task => terminal.has(task.status) || task.status === "blocked" ? task

@@ -29,9 +29,10 @@ def context_tools(context):
         project = Project.objects.filter(id=project_id, company=context.company).prefetch_related('requirements').first()
         if not project:
             return failure('Project not found in your company.', 'not_found')
-        requirements = list(project.requirements.order_by('id').values('requirement', 'required_skills', 'required_roles', 'priority', 'deadline'))
-        if len(requirements) != project.requirements.count():
-            return {'success': False, 'error': 'Project requirements are incomplete.'}
+        requirements = [
+            {field: getattr(item, field) for field in ('requirement', 'required_skills', 'required_roles', 'priority', 'deadline')}
+            for item in sorted(project.requirements.all(), key=lambda item: item.pk)
+        ]
         return {'success': True, 'project': {'id': project.id, 'name': project.name, 'priority': project.priority, 'deadline': project.deadline.isoformat() if project.deadline else None, 'requirements': requirements}}
 
     def rank_project(project_id, top_n=5, available_only=False, role_filter=None, skill_filter=None):

@@ -68,7 +68,8 @@ class MatchingTests(TestCase):
         for project_id in (self.foreign.pk, 999999999):
             output = self.tools['rank_project_employees'].invoke({'project_id': project_id})
             self.assertFalse(MatchingResponse.model_validate(output).success)
-        context = self.tools['get_project_matching_context'].invoke({'project_id': self.project.pk})
+        with self.assertNumQueries(3):
+            context = self.tools['get_project_matching_context'].invoke({'project_id': self.project.pk})
         self.assertEqual(context['project']['requirements'][0]['required_skills'], 'Python,Django')
 
     @patch('orchestrator.tools.matching.context_tools.BATCH_SIZE', 1)

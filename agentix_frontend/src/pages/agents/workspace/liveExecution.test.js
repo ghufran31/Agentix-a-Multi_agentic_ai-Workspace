@@ -165,3 +165,16 @@ test("socket authenticates, replays by cursor, filters duplicates and refreshes 
     stop()
   }
 })
+test("retry replay preserves completed work and requeues blocked descendants", () => {
+  const tasks = [
+    { id: "later", status: "blocked", dependencies: ["child"] },
+    { id: "saved", status: "completed", result: { id: 5 } },
+    { id: "research", status: "failed", error: "timeout" },
+    { id: "child", status: "blocked", dependencies: ["research"] },
+  ]
+  const run = { id: "run", status: "completed", messageId: "old", tasks }
+  const retried = applyLiveEvent(run, { event_type: "run.retry_queued", run_id: "run", data: { task_ids: ["research"] } })
+  assert.deepEqual(retried.tasks.map(task => task.status), ["waiting_dependency", "completed", "queued", "waiting_dependency"])
+  assert.equal(retried.tasks[1], tasks[1])
+  assert.equal(retried.messageId, undefined)
+})

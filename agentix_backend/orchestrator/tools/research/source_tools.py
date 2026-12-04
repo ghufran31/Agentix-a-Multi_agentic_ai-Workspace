@@ -33,6 +33,7 @@ def ground_summary(summary, evidence):
 def research_markdown(summary, sources):
     """Build links only from observed sources, never from model-authored Markdown."""
     def plain(value):
+        value = re.sub(r'<think\b[^>]*>.*?(?:</think>|$)', '', value, flags=re.I | re.S)
         return ' '.join(value.split()).translate(str.maketrans('[]<>', '［］‹›'))
 
     references = {}

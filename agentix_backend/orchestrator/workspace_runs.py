@@ -24,6 +24,7 @@ from .core.database_capabilities import (
     WORKFORCE_WRITE_CAPABILITIES,
 )
 from .core.llm_factory import PROVIDER_KEYS
+from .core.llm_usage import workflow_metrics
 from .core.matching_capabilities import (
     MATCHING_MUTATION_CAPABILITIES,
     MATCHING_READ_CAPABILITIES,
@@ -37,6 +38,7 @@ from .graph.checkpoints import open_postgres_checkpoints
 from .graph.approvals import ApprovalRequest
 from .graph.conversations import SupervisorConversations
 from .graph.events import workspace_presentation, workspace_result
+from .graph.recovery import RETRY_BUDGET, retryable_task_ids
 from .graph.response_intent import count_request
 from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun, WorkspaceRunEvent
 from .workspace_events import WorkspaceEvent, publish_workspace_event
@@ -179,6 +181,13 @@ def execute_graph(run, record):
                 thread, conversation.user, conversation.company_id, approval_id=run.approval_id,
                 execution_id=run.id.hex, approved=run.approval_decision,
                 events=record, workspace_details=True,
+            )
+        newest = run.events.filter(event_type__in=('run.retry_queued', 'run.completed', 'run.failed')
+                                   ).order_by('-id').values('event_type', 'data').first()
+        if newest and newest['event_type'] == 'run.retry_queued':
+            return service.retry(
+                thread, conversation.user, conversation.company_id, execution_id=run.id.hex,
+                task_ids=newest['data']['task_ids'], events=record, workspace_details=True,
             )
         return service.turn(
             thread, conversation.user, conversation.company_id, run.prompt,
@@ -337,7 +346,9 @@ def summary_sections(summary):
             extra = f", plus {len(tasks) - 3} more" if len(tasks) > 3 else ''
             sections.append(f"{label}: {', '.join(reasons)}{extra}.")
     if summary.failed or summary.blocked:
-        sections.append('Review Agent Activity before retrying any incomplete work.')
+        retryable = retryable_task_ids({'results': {task.task_id: task for task in summary.failed}})
+        sections.append('A temporary provider failure interrupted part of this workflow.'
+                        if retryable else 'Review Agent Activity for the failed or blocked steps.')
     elif any(task.capability == 'project.plan' for task in summary.completed) and not any(
         task.capability == 'database.create_project' for task in summary.completed
     ):
@@ -355,29 +366,53 @@ def stream_summary(run, summary):
     return response
 
 @transaction.atomic
-def finish(run, status, text, *, code=None, entity_choices=None):
+def finish(run, status, text, *, code=None, entity_choices=None, retry_task_ids=(), suggested_actions=None, metrics=None):
     run = WorkspaceRun.objects.select_for_update().get(pk=run.pk)
     if run.status not in ACTIVE:
         return
     if run.cancel_requested:
         status, text, code = (WorkspaceRun.Status.CANCELLED,
                               'The run was cancelled. Actions already started may have completed.', None)
+        retry_task_ids, suggested_actions = (), None
+    if retry_task_ids and run.events.filter(event_type='run.retry_queued').count() >= RETRY_BUDGET:
+        retry_task_ids = ()
     run.status = status
     run.finished_at = timezone.now()
     run.save(update_fields=['status', 'finished_at'])
-    message = WorkspaceMessage.objects.create(
+    message, _ = WorkspaceMessage.objects.update_or_create(
         conversation_id=run.conversation_id, client_id=message_id(run, 'assistant'),
-        role='assistant', content=text,
+        defaults={'role': 'assistant', 'content': text},
     )
     append_event(run, f'run.{status}',
                  message_id=str(message.client_id), text=text, error_code=code,
+                 **({'retry_task_ids': retry_task_ids} if retry_task_ids else {}),
+                 **({'suggested_actions': suggested_actions} if suggested_actions else {}),
+                 **({'metrics': metrics} if metrics else {}),
                  **({'entity_choices': entity_choices}
                     if entity_choices and status == WorkspaceRun.Status.COMPLETED else {}))
 
 
 @transaction.atomic
 def change_run(conversation_id, run_id, action, *, approval_id=None, can_decide=False):
+    if action == 'retry':
+        WorkspaceConversation.objects.select_for_update().only('id').get(pk=conversation_id)
     run = WorkspaceRun.objects.select_for_update().get(conversation_id=conversation_id, pk=run_id)
+    if action == 'retry':
+        if run.conversation.runs.exclude(pk=run.pk).filter(created_at__gte=run.created_at).exists():
+            raise RunConflict('Only the latest workflow in this conversation can be retried.')
+        latest = run.events.order_by('-id').first()
+        if run.status == WorkspaceRun.Status.QUEUED and latest and latest.event_type == 'run.retry_queued':
+            return run
+        task_ids = latest.data.get('retry_task_ids') if latest else None
+        if (run.status not in {WorkspaceRun.Status.COMPLETED, WorkspaceRun.Status.FAILED}
+                or run.cancel_requested or not task_ids):
+            raise RunConflict('This workflow has no retryable failures.')
+        run.status = WorkspaceRun.Status.QUEUED
+        run.finished_at = None
+        run.approval_decision = None
+        run.save(update_fields=['status', 'finished_at', 'approval_decision'])
+        append_event(run, 'run.retry_queued', task_ids=task_ids)
+        return run
     if action == 'cancel':
         if run.cancel_requested:
             return run
@@ -451,19 +486,26 @@ def execute_claimed_run(run):
             return
         decision = state['decision']
         summary = state.get('execution_summary')
+        metrics = workflow_metrics(state, duration_ms=(timezone.now() - run.created_at).total_seconds() * 1000)
         if decision.outcome == 'planning_error':
-            finish(run, WorkspaceRun.Status.FAILED, 'The Supervisor could not complete this run.', code='execution_failed')
+            finish(run, WorkspaceRun.Status.FAILED,
+                   public_text(decision.response) or 'The Supervisor could not complete this run.',
+                   code='execution_failed', metrics=metrics)
             return
         if not summary:
             choices = (state.get('pending_request') or {}).get('entity_choices')
             finish(run, WorkspaceRun.Status.COMPLETED, public_text(state['final_response']) or 'No response was available.',
-                   entity_choices=public_presentation(choices) if choices else None)
+                   entity_choices=public_presentation(choices) if choices else None, metrics=metrics,
+                   suggested_actions=state.get('suggested_actions'))
             return
         text = stream_summary(run, summary)
+        retry = retryable_task_ids(state)
         if summary.status == 'failed':
-            finish(run, WorkspaceRun.Status.FAILED, text, code='execution_failed')
+            finish(run, WorkspaceRun.Status.FAILED, text, code='execution_failed', retry_task_ids=retry,
+                   metrics=metrics)
         else:
-            finish(run, WorkspaceRun.Status.COMPLETED, text)
+            finish(run, WorkspaceRun.Status.COMPLETED, text, retry_task_ids=retry,
+                   suggested_actions=state.get('suggested_actions'), metrics=metrics)
     except RunCancelled:
         finish(run, WorkspaceRun.Status.CANCELLED, '')
     except WorkspaceRun.DoesNotExist:

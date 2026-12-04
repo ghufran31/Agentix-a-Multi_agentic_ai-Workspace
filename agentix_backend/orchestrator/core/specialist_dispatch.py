@@ -70,8 +70,9 @@ def validate_real_plan(plan, registry, context, limits, *, verified_ranking=None
         allow_approvals=True,
         verified_ranking=verified_ranking,
     )
+    ensure_real_adapters(registry)
     for task in plan.tasks:
-        if not _binding_matches(registry, task.capability):
+        if registry.lookup(task.capability)[1].real_adapter is None:
             raise PlanValidationFailure({
                 'error_code': 'real_adapter_missing',
                 'rule': 'capability_must_have_approved_real_adapter',
@@ -81,19 +82,11 @@ def validate_real_plan(plan, registry, context, limits, *, verified_ranking=None
     return order
 
 
-def _binding_matches(registry, capability):
-    ensure_real_adapters(registry)
-    try:
-        agent, cap = registry.lookup(capability)
-    except KeyError:
-        return False
-    return cap.real_adapter is not None
-
-
 def real_capabilities(registry, context):
+    ensure_real_adapters(registry)
     return {
-        name for name in registry.visible(context, allow_approvals=True)
-        if _binding_matches(registry, name)
+        name for name, (_, capability) in registry.visible(context, allow_approvals=True).items()
+        if capability.real_adapter is not None
     }
 
 
@@ -509,10 +502,15 @@ def ensure_real_adapters(registry):
 
 
 def dispatch_real(registry, capability, inputs, context, *, approval=None):
-    if (capability not in registry.visible(context, allow_approvals=True)
-            or not _binding_matches(registry, capability)):
+    visible = registry.visible(context, allow_approvals=True)
+    if capability not in visible:
         raise DispatchFailure('unauthorized', 'The capability is not authorized for real dispatch.')
-    _, registered = registry.lookup(capability)
+    _, registered = visible[capability]
+    if registered.real_adapter is None:
+        ensure_real_adapters(registry)
+        _, registered = registry.lookup(capability)
+    if registered.real_adapter is None:
+        raise DispatchFailure('unauthorized', 'The capability is not authorized for real dispatch.')
     if registered.approval_required:
         expected = {
             'status': 'approved',

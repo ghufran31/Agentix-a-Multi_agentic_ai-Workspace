@@ -1,3 +1,4 @@
+from django.conf import settings
 from langgraph.types import Send
 
 from orchestrator.core.plan_schemas import ExecutionError, TaskResult
@@ -12,6 +13,8 @@ def schedule_tasks(state, runtime, registry, *, approvals, approval_ttl):
     for task_id, result in results.items():
         statuses[task_id] = result.status
     ready, blocked, gated = [], {}, []
+    limit = settings.AGENTIX_WORKFLOW_PARALLELISM
+    writing = False
     if state['order']:
         tasks = {task.task_id: task for task in state['plan'].tasks}
         for task_id in state['order']:
@@ -29,9 +32,11 @@ def schedule_tasks(state, runtime, registry, *, approvals, approval_ttl):
                     ),
                 )
             elif all(status == 'done' for status in prerequisites):
+                agent, capability = registry.lookup(task.capability)
                 if approvals:
-                    agent, capability = registry.lookup(task.capability)
                     if capability.approval_required and task_id not in state['approval_records']:
+                        if gated:
+                            continue
                         try:
                             inputs = resolve_inputs(task, capability, results)
                         except (KeyError, TypeError, ValueError):
@@ -47,8 +52,11 @@ def schedule_tasks(state, runtime, registry, *, approvals, approval_ttl):
                         else:
                             gated.append((task, inputs))
                         continue
+                if len(ready) >= limit or writing or capability.approval_required and ready:
+                    continue
                 statuses[task_id] = 'running'
                 ready.append(task_id)
+                writing = capability.approval_required
     update = {'task_statuses': statuses, 'ready': ready, 'results': blocked}
     if approvals:
         update['pending_approvals'] = (

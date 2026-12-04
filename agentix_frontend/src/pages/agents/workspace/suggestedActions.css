@@ -1,0 +1,19 @@
+.aw-workspace .aw-suggested-actions {
+  justify-content: flex-start;
+  max-width: none;
+  margin: 8px 0 2px;
+}
+.aw-workspace .aw-suggested-actions button {
+  color: var(--aw-accent-text);
+  background: var(--aw-fill);
+  font-weight: 600;
+}
+.aw-workspace .aw-suggested-actions button:hover,
+.aw-workspace .aw-suggested-actions button:focus-visible {
+  background: var(--aw-hover);
+}
+.aw-action-approval {
+  color: var(--aw-muted);
+  font-size: .65rem;
+  font-weight: 500;
+}

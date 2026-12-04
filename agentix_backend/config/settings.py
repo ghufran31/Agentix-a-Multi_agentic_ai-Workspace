@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import json
 import os
 from datetime import timedelta
 from pathlib import Path
@@ -232,6 +233,21 @@ CEREBRAS_MAX_TOKENS = int(os.environ.get('CEREBRAS_MAX_TOKENS', '4096'))
 CEREBRAS_FREE_TIER_CONFIRMED = _env_flag('CEREBRAS_FREE_TIER_CONFIRMED')
 LLM_USAGE_LOG_ENABLED = _env_flag('LLM_USAGE_LOG_ENABLED', 'true')
 LLM_PLANNER_HISTORY_MESSAGES = max(0, min(12, int(os.environ.get('LLM_PLANNER_HISTORY_MESSAGES', '12'))))
+AGENTIX_WORKFLOW_PARALLELISM = max(1, min(16, int(os.environ.get('AGENTIX_WORKFLOW_PARALLELISM', '4'))))
+
+
+def _llm_json_setting(name):
+    try:
+        value = json.loads(os.environ.get(name) or '{}')
+    except ValueError:
+        raise ImproperlyConfigured(f'{name} must be a JSON object.') from None
+    if not isinstance(value, dict):
+        raise ImproperlyConfigured(f'{name} must be a JSON object.')
+    return value
+
+
+LLM_TASK_MODELS = _llm_json_setting('LLM_TASK_MODELS')
+LLM_PRICING_USD_PER_MILLION = _llm_json_setting('LLM_PRICING_USD_PER_MILLION')
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,

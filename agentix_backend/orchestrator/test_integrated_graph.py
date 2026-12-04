@@ -2,11 +2,12 @@ import json
 from threading import Barrier, Lock
 from unittest.mock import Mock
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from langchain_core.messages import AIMessage, HumanMessage
 
 from orchestrator.core.agent_registry import Agent, AgentRegistry, Capability
 from orchestrator.core.execution_context import ExecutionContext
+from orchestrator.core.llm_usage import workflow_metrics
 from orchestrator.core.plan_schemas import Contract, TaskResult
 from orchestrator.core.plan_validator import PlanLimits
 from orchestrator.graph.builder import build_integrated_graph
@@ -124,6 +125,34 @@ class IntegratedGraphTests(SimpleTestCase):
         self.assertEqual(result['task_statuses'], {'a': 'done', 'b': 'done', 'c': 'done'})
         self.assertEqual(result['results']['c'].output, {'value': 50})
         self.assertEqual(self.worker.call_count, 3)
+
+    @override_settings(AGENTIX_WORKFLOW_PARALLELISM=2)
+    def test_parallelism_caps_each_batch_and_runs_more_than_a_single_wave(self):
+        active = peak = 0
+        lock = Lock()
+        barrier = Barrier(2, timeout=5)
+
+        def worker(inputs, predecessors, context):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            try:
+                if inputs.value < 8:
+                    barrier.wait()
+                return inputs
+            finally:
+                with lock:
+                    active -= 1
+
+        self.worker.side_effect = worker
+        self.graph = build_integrated_graph(self.registry, planner=self.planner,
+                                            limits=PlanLimits(max_tasks=9, max_depth=1))
+        result = self.invoke(*(task(f'job{n}', n) for n in range(9)))
+        self.assertEqual(self.worker.call_count, 9)
+        self.assertEqual(peak, 2)
+        self.assertTrue(all(item.status == 'done' for item in result['results'].values()))
+        self.assertEqual(workflow_metrics(result, duration_ms=100)['llm_calls'], 1)
 
     def test_sequential_chain_terminates_at_depth_limit_without_duplicates(self):
         self.graph = build_integrated_graph(self.registry, planner=self.planner,

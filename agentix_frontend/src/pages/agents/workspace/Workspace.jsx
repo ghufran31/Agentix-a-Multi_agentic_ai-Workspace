@@ -14,7 +14,9 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/Dialog"
 import { WorkspaceMarkdown } from "./WorkspaceMarkdown"
 import { RichExecutionResults } from "./RichExecutionResult"
+import { SuggestedActions } from "./SuggestedActions.jsx"
 import { textOutsideResearchCards } from "./richResults.js"
+import { responseActions } from "./suggestedActions.js"
 import "./workspace.css"
 
 const prompts = [
@@ -153,7 +155,7 @@ function ExecutionSummary({ tasks = [] }) {
   )
 }
 
-function ChatMessage({ message, tasks, onCopy, demo, streaming, onSelectEntity }) {
+function ChatMessage({ message, tasks, onCopy, demo, streaming, onSelectEntity, actions }) {
   const isUser = message.role === "user"
   const body = isUser && !demo
     ? message.content.replace(/^Select entity (\d+) [a-f0-9]{16}$/i, "Selected record #$1")
@@ -167,6 +169,7 @@ function ChatMessage({ message, tasks, onCopy, demo, streaming, onSelectEntity }
         {!isUser && <>
           {demo ? <ExecutionSummary tasks={message.tasks ?? tasks} /> :
             <RichExecutionResults tasks={message.tasks} onSelectEntity={onSelectEntity} />}
+          <SuggestedActions {...actions} />
           <IconButton label="Copy response" icon={Copy} onClick={() => onCopy(message.content)} />
         </>}
       </div>
@@ -174,7 +177,7 @@ function ChatMessage({ message, tasks, onCopy, demo, streaming, onSelectEntity }
   )
 }
 
-function SupervisorChat({ conversation, run, onSend, onStop, controls, demo, approvalReview }) {
+function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, controls, demo, approvalReview }) {
   const [draft, setDraft] = useState("")
   const [copyStatus, setCopyStatus] = useState("")
   const messages = conversation?.messages ?? emptyMessages
@@ -223,6 +226,8 @@ function SupervisorChat({ conversation, run, onSend, onStop, controls, demo, app
         {messages.length ? messages.map((message, index) => (
           <ChatMessage key={message.id} message={message} tasks={index === messages.length - 1 && !running ? tasks : undefined}
             onCopy={copy} demo={demo} streaming={running && message.role === "assistant" && index === messages.length - 1 && Boolean(run?.response)}
+            actions={{ ...responseActions(run, message.id, { demo, latest: index === messages.length - 1,
+              ready: controls.executionReady, busy: controls.busy }), onSubmit: onSend, onReview, onRetry }}
             onSelectEntity={index === messages.length - 1 && message.id === run?.messageId && !running &&
               !controls.busy && controls.executionReady ? onSend : undefined} />
         )) : (!conversation || controls.messages.isSuccess) && (
@@ -264,7 +269,7 @@ function SupervisorChat({ conversation, run, onSend, onStop, controls, demo, app
 const constrainPanel = (value) => Math.min(52, Math.max(30, value))
 const wideLayout = "(min-width: 1180px)"
 
-export function Workspace({ office, activity, conversations = [], activeConversation, onSelectConversation, onNewConversation, onRenameConversation, onDeleteConversation, historyControls, onSend, onStop, onRestartDemo, run, demo, onModeChange, connectionLabel, approvalReview }) {
+export function Workspace({ office, activity, conversations = [], activeConversation, onSelectConversation, onNewConversation, onRenameConversation, onDeleteConversation, historyControls, onSend, onStop, onRetry, onRestartDemo, run, demo, onModeChange, connectionLabel, approvalReview }) {
   const [filter, setFilter] = useState("")
   const [historyOpen, setHistoryOpen] = useState(() => typeof window !== "undefined" && window.matchMedia(wideLayout).matches)
   const [activityOpen, setActivityOpen] = useState(true)
@@ -272,7 +277,9 @@ export function Workspace({ office, activity, conversations = [], activeConversa
   const [panelWidth, setPanelWidth] = useState(34)
   const searchRef = useRef(null)
   const layoutRef = useRef(null)
+  const activityRef = useRef(null)
   const focusSearch = useRef(false)
+  const focusActivity = useRef(false)
 
   useEffect(() => {
     const viewport = window.matchMedia(wideLayout)
@@ -287,6 +294,21 @@ export function Workspace({ office, activity, conversations = [], activeConversa
       focusSearch.current = false
     }
   }, [historyOpen])
+
+  useEffect(() => {
+    if (activityOpen && focusActivity.current) {
+      activityRef.current?.focus()
+      focusActivity.current = false
+    }
+  }, [activityOpen])
+
+  function reviewActivity() {
+    if (activityOpen) activityRef.current?.focus()
+    else {
+      focusActivity.current = true
+      setActivityOpen(true)
+    }
+  }
 
   function startSearch() {
     if (historyOpen) searchRef.current?.focus()
@@ -328,7 +350,8 @@ export function Workspace({ office, activity, conversations = [], activeConversa
           <section className="aw-pane aw-chat" aria-labelledby="aw-chat-title">
             <header className="aw-pane-heading"><h2 id="aw-chat-title"><Sparkles size={17} /> Supervisor Chat</h2></header>
             {historyControls.error && <p className="aw-history-error" role="alert">{historyControls.error}</p>}
-            <SupervisorChat key={activeConversation?.id ?? "new"} conversation={activeConversation} run={run} onSend={onSend} onStop={onStop} controls={historyControls} demo={demo} approvalReview={approvalReview} />
+            <SupervisorChat key={activeConversation?.id ?? "new"} conversation={activeConversation} run={run} onSend={onSend} onStop={onStop}
+              onRetry={onRetry} onReview={reviewActivity} controls={historyControls} demo={demo} approvalReview={approvalReview} />
           </section>
         </main>
         {activityOpen && <div className="aw-splitter" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Resize office and activity" aria-controls="aw-right-panel" aria-valuemin={30} aria-valuemax={52} aria-valuenow={Math.round(panelWidth)} aria-valuetext={`${Math.round(panelWidth)} percent`} onPointerDown={(event) => {
@@ -350,7 +373,7 @@ export function Workspace({ office, activity, conversations = [], activeConversa
             <header className="aw-pane-heading"><h2 id="aw-office-title"><Building2 size={17} /> Living AI Office</h2><IconButton label="Collapse office and activity" icon={PanelRightClose} onClick={() => setActivityOpen(false)} /></header>
             <div className="aw-office-content">{office}</div>
           </section>
-          <section className="aw-pane" aria-label="Agent activity">
+          <section className="aw-pane" aria-label="Agent activity" ref={activityRef} tabIndex={-1}>
             <header className="aw-pane-heading"><h2>Agent Activity</h2></header>
             <div className="aw-activity-content">{activity}</div>
           </section>

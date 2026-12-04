@@ -19,11 +19,11 @@ class RunSubmission(serializers.Serializer):
 
 
 class RunAction(serializers.Serializer):
-    action = serializers.ChoiceField(choices=('approve', 'reject', 'cancel'))
+    action = serializers.ChoiceField(choices=('approve', 'reject', 'cancel', 'retry'))
     approval_id = serializers.CharField(max_length=64, required=False)
 
     def validate(self, attrs):
-        if attrs['action'] != 'cancel' and 'approval_id' not in attrs:
+        if attrs['action'] in {'approve', 'reject'} and 'approval_id' not in attrs:
             raise serializers.ValidationError({'approval_id': 'Required for an approval decision.'})
         return attrs
 

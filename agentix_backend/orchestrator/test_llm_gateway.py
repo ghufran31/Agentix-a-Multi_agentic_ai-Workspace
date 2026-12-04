@@ -7,7 +7,8 @@ from django.test import SimpleTestCase, override_settings
 from openai import OpenAI
 from pydantic import BaseModel
 
-from orchestrator.core.llm_factory import LLMProviderError, get_llm, structured_llm
+from orchestrator.core.llm_factory import LLMProviderError, get_llm, llm_task, structured_llm
+from orchestrator.core.llm_usage import capture_usage, summarize_usage, workflow_metrics
 from orchestrator.core.supervisor_routing import invoke_with_fallback, provider_failure
 
 
@@ -90,6 +91,38 @@ class CerebrasGatewayTests(SimpleTestCase):
             chunks = list(self.mock_model(respond).stream('example'))
         self.assertEqual(''.join(chunk.content for chunk in chunks), 'READY')
         self.assertIn('total_tokens=4', metrics.output[0])
+
+    @override_settings(
+        LLM_USAGE_LOG_ENABLED=False,
+        LLM_TASK_MODELS={'research.search': {'provider': 'cerebras', 'model': 'research-model'}},
+        LLM_PRICING_USD_PER_MILLION={'cerebras:research-model': {'input': 1, 'output': 2}},
+    )
+    def test_scoped_model_and_usage_work_when_logs_are_disabled(self):
+        def respond(request):
+            self.assertEqual(json.loads(request.content)['model'], 'research-model')
+            return httpx2.Response(200, json={
+                'id': 'mock', 'model': 'research-model', 'created': 1, 'object': 'chat.completion',
+                'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {
+                    'role': 'assistant', 'content': 'private',
+                }}],
+                'usage': {'prompt_tokens': 10, 'completion_tokens': 4, 'total_tokens': 14},
+            })
+
+        with llm_task('research.search'), capture_usage() as captured:
+            self.mock_model(respond).invoke('private')
+        metrics = summarize_usage(captured, {})
+        self.assertEqual(metrics['llm_calls'], 1)
+        self.assertEqual(metrics['total_tokens'], 14)
+        self.assertEqual(metrics['estimated_cost_usd'], '0.000018')
+        self.assertEqual(get_llm().model_name, 'mock-model')
+
+    def test_missing_usage_or_prices_are_not_reported_as_free(self):
+        complete = {'llm_calls': 1, 'input_tokens': 11, 'total_tokens': 15,
+                    'estimated_cost_usd': '0.00001'}
+        aggregate = workflow_metrics({'metadata': {'usage_metrics': complete, 'prior_attempt_metrics': [
+            {'usage_metrics': {'llm_calls': 1}},
+        ]}}, duration_ms=50)
+        self.assertEqual(aggregate, {'duration_ms': 50, 'llm_calls': 2})
 
     @override_settings(
         GROQ_API_KEY='mock-groq', SUPERVISOR_LLM_PROVIDER='groq', SUPERVISOR_LLM_MODEL='',

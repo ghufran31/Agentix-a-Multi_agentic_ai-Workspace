@@ -38,3 +38,10 @@ test("REST acknowledgments preserve a newer approval or a journaled terminal res
   assert.equal(canControlRun(cancelling, "cancel"), false)
   assert.equal(canControlRun(cancelling, "approve", "approval"), false)
 })
+
+test("retry only queues terminal runs with a server-authorized failed step", () => {
+  const run = { id: "run", status: "completed", retryTaskIds: ["research"] }
+  assert.equal(canControlRun(run, "retry"), true)
+  assert.equal(canControlRun({ ...run, retryTaskIds: [] }, "retry"), false)
+  assert.equal(acknowledgeRunControl(run, { action: "retry", response: { run_id: "run", status: "queued" } }).status, "queued")
+})

@@ -1,5 +1,5 @@
 import { Activity, ArrowDownRight, BookOpen, Check, Clock3, Database, FolderKanban, GitBranch, Mail, Search, ShieldCheck, Sparkles, Users, X } from "lucide-react"
-import { durationBetween, executionGroups, statuses } from "./activityPresentation.js"
+import { durationBetween, executionGroups, statuses, usageLabels } from "./activityPresentation.js"
 import "./agentActivity.css"
 
 const agentIcons = {
@@ -55,6 +55,7 @@ function ExecutionTask({ task, agent, selected, onSelectAgent, dependencyNames, 
   const Icon = agentIcons[task.agentId] ?? Sparkles
   const duration = durationBetween(task.startedAt, task.completedAt)
   const hasTime = task.startedAt || task.completedAt
+  const usage = usageLabels(task.metrics)
 
   return (
     <article className="aaw-task" data-status={task.status} data-selected={selected}>
@@ -79,6 +80,7 @@ function ExecutionTask({ task, agent, selected, onSelectAgent, dependencyNames, 
         </div>
       )}
       {task.error && <p className="aaw-error">{showValue(task.error)}</p>}
+      {usage.length > 0 && <p className="aaw-meta">{usage.join(" · ")}</p>}
       {task.retry != null && <p className="aaw-meta">Retry information · {showValue(task.retry)}</p>}
       {task.result != null && (
         <details className="aaw-details"><summary>{demo ? "Demo response" : "Specialist result"}</summary><pre>{showValue(task.result)}</pre></details>
@@ -105,6 +107,7 @@ export function AgentActivity({ agents, run, selectedAgent, onSelectAgent, onApp
   const agentById = new Map(agents.map((agent) => [agent.id, agent]))
   const taskById = new Map(tasks.map((task) => [task.id, task]))
   const approval = run?.approval
+  const usage = usageLabels(run?.metrics, { duration: true })
 
   return (
     <section className="aaw-activity" aria-label="Agent activity">
@@ -113,6 +116,7 @@ export function AgentActivity({ agents, run, selectedAgent, onSelectAgent, onApp
         <p>{demo ? "Demonstration data" : run?.stage || "Live execution"}</p>
         <span className="aaw-run-state">{statuses[run?.status ?? "idle"] ?? run.status}</span>
       </header>
+      {usage.length > 0 && <p className="aaw-meta" aria-label="Workflow usage">{usage.join(" · ")}</p>}
       {tasks.length === 0 ? (
         <div className="aaw-empty">
           <GitBranch size={20} aria-hidden="true" />

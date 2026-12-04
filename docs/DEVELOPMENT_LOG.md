@@ -1,5 +1,36 @@
 # Development log
 
+## 2026-12-04 — Workspace actions, recovery, and performance
+
+- Workspace chat now offers context-aware actions from authorized, completed
+  results. Suggestions are deterministic, replayable, and tied to the latest
+  reply. Write suggestions start the normal approval flow. Execution detail
+  review is available as a fallback for new capability types.
+- The latest workflow can retry eligible temporary read or generation failures
+  from its PostgreSQL checkpoint, up to twice. It keeps successful tasks and
+  approval decisions, and reconsiders descendants blocked by those failures.
+  Failed writes, mail sends, and interrupted or uncertain runs are excluded.
+- Independent tasks run with a default cap of four per workflow. Approved
+  writes run individually. Matching context retrieval uses three PostgreSQL
+  queries instead of four, and deterministic routes skip building the planner
+  payload. Recovery verification reused the plan and executed the approved
+  write once across both attempts.
+- Agent Activity displays elapsed time, model calls, reported tokens, and
+  costs only when applicable rates and usage are available. Set
+  `AGENTIX_WORKFLOW_PARALLELISM` to configure the cap.
+  `LLM_TASK_MODELS` accepts a JSON object keyed by capability with
+  `provider` and `model` values. `LLM_PRICING_USD_PER_MILLION` accepts
+  operator-verified rates keyed by `provider:model` with `input` and
+  `output` values. The existing gateway defaults and fallbacks still apply.
+- Focused verification used mocked providers. The 38-test backend run exposed
+  one incomplete research fixture. After correction, the three targeted
+  PostgreSQL tests passed. Thirteen frontend tests passed, and seven streaming
+  tests passed on the final replay rerun. Chrome verified suggestions, retry
+  controls, and metrics in both themes using synthetic results. The production
+  build passed with CSS and bundle-size warnings. No live provider requests
+  were made.
+
+
 ## 2026-12-04 — Supervisor entity resolution
 
 - Added company-scoped resolution for employee, project, department, skill,

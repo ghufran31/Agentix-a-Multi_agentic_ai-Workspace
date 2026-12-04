@@ -6,9 +6,11 @@ from langgraph.types import Command
 
 from .console_contract import safe_task_error
 from .response_intent import count_request
+from .suggested_actions import suggested_actions
 from orchestrator.core.database_capabilities import DATABASE_ADAPTER_CAPABILITIES
 from orchestrator.core.matching_capabilities import MATCHING_CAPABILITIES
 from orchestrator.core.project_capabilities import PROJECT_CAPABILITIES
+from orchestrator.core.llm_usage import public_metrics
 from orchestrator.tools.research.source_tools import research_markdown
 
 
@@ -123,7 +125,7 @@ def workspace_presentation(result):
     return {}
 
 
-def stream_execution(graph, data, config, context, execution_id, publish, *, workspace_details=False):
+def stream_execution(graph, data, config, context, execution_id, publish, *, workspace_details=False, registry=None):
     def emit(event_type, status, task_id=None, **details):
         publish({
             'type': event_type, 'execution_id': execution_id, 'task_id': task_id,
@@ -149,7 +151,8 @@ def stream_execution(graph, data, config, context, execution_id, publish, *, wor
                 elif node == 'plan_turn':
                     issues = change['errors']
                     emit('planner_decision', change['decision'].outcome,
-                         error_code=issues[0].code if issues else None)
+                         error_code=issues[0].code if issues else None,
+                         **({'metrics': public_metrics(change['metadata'])} if workspace_details else {}))
                 elif node == 'validate' and not change['errors']:
                     emit('plan_validated', 'running', task_count=len(change['order']))
                     count_only = (isinstance(data, dict) and len(change['order']) == 1
@@ -181,6 +184,7 @@ def stream_execution(graph, data, config, context, execution_id, publish, *, wor
                         emit(kind, result.status, result.task_id, agent=result.agent,
                              capability=result.capability,
                              error_code=error['code'] if error else None,
+                             **({'metrics': public_metrics(result.metadata)} if workspace_details else {}),
                              **diagnostics)
                         if workspace_details and result.status == 'done':
                             payload = workspace_result(result)
@@ -199,6 +203,8 @@ def stream_execution(graph, data, config, context, execution_id, publish, *, wor
             issues = state.get('errors', [])
             emit('execution_failed' if failed else 'execution_completed', status,
                  error_code=issues[0].code if issues else None)
+            if workspace_details and summary and registry is not None:
+                state = {**state, 'suggested_actions': suggested_actions(state, registry, context)}
         return state
     except Exception:
         emit('execution_failed', 'failed', error_code='execution_interrupted')

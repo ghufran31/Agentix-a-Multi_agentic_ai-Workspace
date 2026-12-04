@@ -1,8 +1,13 @@
+from time import perf_counter
 from typing import NotRequired, TypedDict
+
+from django.conf import settings
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 from orchestrator.core.execution_context import ExecutionContext
+from orchestrator.core.llm_factory import llm_task
+from orchestrator.core.llm_usage import capture_usage, summarize_usage
 from orchestrator.core.plan_schemas import (
     PlannedTask, PlannerDecision, TaskResult,
 )
@@ -27,10 +32,22 @@ class WorkerInput(TypedDict):
     research_context: NotRequired[dict | None]
 
 
+def measured_planner(node):
+    def plan(state, runtime: Runtime[ExecutionContext]):
+        started = perf_counter()
+        with capture_usage() as usage:
+            update = node(state, runtime)
+        metrics = summarize_usage(usage, update['metadata'], calls_key='invocations')
+        metrics['duration_ms'] = round((perf_counter() - started) * 1000, 3)
+        update['metadata']['usage_metrics'] = metrics
+        return update
+    return plan
+
+
 def build_planning_graph(registry, *, limits=PlanLimits(), planner=None):
     """Planning-only entry point. All validated outcomes terminate before dispatch."""
     graph = StateGraph(PlanningState, input_schema=PlanningInput, context_schema=ExecutionContext)
-    graph.add_node('plan_turn', planning_node(registry, limits, planner))
+    graph.add_node('plan_turn', measured_planner(planning_node(registry, limits, planner)))
     graph.add_edge(START, 'plan_turn')
     graph.add_edge('plan_turn', END)
     return graph.compile()
@@ -93,10 +110,14 @@ def _build_execution_graph(registry, limits, planner=None, *, mode=None,
     def execute(state: WorkerInput, runtime: Runtime[ExecutionContext]):
         if before_task is not None:
             before_task()
-        return execute_task(
-            state, runtime, registry,
-            persistent=persistent, real=real, approvals=approvals,
-        )
+        with llm_task(state['task'].capability), capture_usage() as usage:
+            update = execute_task(
+                state, runtime, registry,
+                persistent=persistent, real=real, approvals=approvals,
+            )
+        for result in update['results'].values():
+            result.metadata['usage_metrics'] = summarize_usage(usage, result.metadata, default_zero=True)
+        return update
 
     def finish(state: SupervisorState):
         return finish_turn(state, integrated=integrated, mode=mode)
@@ -111,12 +132,12 @@ def _build_execution_graph(registry, limits, planner=None, *, mode=None,
     graph.add_node('execute', execute)
     graph.add_node('finish', finish, input_schema=state_schema)
     if integrated:
-        graph.add_node('plan_turn', planning_node(
+        graph.add_node('plan_turn', measured_planner(planning_node(
             registry, limits, planner, execute_mock=mode != 'planning',
             allow_approvals=approvals, use_previous_results=persistent,
             capability_filter=real_capabilities if real else None,
             remember_request=persistent and real,
-        ))
+        )))
         if persistent:
             graph.add_node('begin_turn', begin_turn)
             graph.add_edge(START, 'begin_turn')
@@ -140,7 +161,9 @@ def _build_execution_graph(registry, limits, planner=None, *, mode=None,
     graph.add_conditional_edges('schedule', route_tasks, destinations)
     graph.add_edge('execute', 'schedule')
     graph.add_edge('finish', END)
-    steps = 2 * limits.max_depth + (8 if integrated else 6)
+    steps = 2 * limits.max_tasks + (8 if integrated else 6)
     if persistent:
         steps += 1 + 4 * limits.max_tasks
-    return graph.compile(checkpointer=checkpointer).with_config(recursion_limit=steps)
+    return graph.compile(checkpointer=checkpointer).with_config(
+        recursion_limit=steps, max_concurrency=settings.AGENTIX_WORKFLOW_PARALLELISM,
+    )

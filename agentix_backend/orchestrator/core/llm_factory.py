@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 
 from django.conf import settings
@@ -18,6 +20,16 @@ PROVIDER_KEYS = {
     'groq': 'GROQ_API_KEY', 'gemini': 'GOOGLE_API_KEY',
     'openrouter': 'OPENROUTER_API_KEY', 'cerebras': 'CEREBRAS_API_KEY',
 }
+_current_task = ContextVar('agentix_llm_task', default=None)
+
+
+@contextmanager
+def llm_task(capability):
+    scope = _current_task.set(capability)
+    try:
+        yield
+    finally:
+        _current_task.reset(scope)
 
 
 class LLMProviderError(RuntimeError):
@@ -120,26 +132,35 @@ def resolve_llm_selection(model_name=None, *, provider=None, role='specialist'):
     if role not in {'specialist', 'supervisor'}:
         raise ImproperlyConfigured('Unknown LLM role.')
     role_provider = getattr(settings, f'{role.upper()}_LLM_PROVIDER', 'groq')
-    selected = (provider if provider is not None else role_provider).strip().lower()
+    task = settings.LLM_TASK_MODELS.get(_current_task.get(), {}) if role == 'specialist' else {}
+    if not isinstance(task, dict) or any(not isinstance(value, str) for value in task.values()):
+        raise ImproperlyConfigured('LLM task overrides must specify provider and model strings.')
+    task_provider = task.get('provider', role_provider).strip().lower()
+    selected = (provider if provider is not None else task_provider).strip().lower()
     if selected not in PROVIDER_KEYS:
         raise ImproperlyConfigured('LLM provider must be groq, gemini, openrouter, or cerebras.')
     role_model = getattr(settings, f'{role.upper()}_LLM_MODEL', '')
-    if provider is not None and selected != role_provider.strip().lower():
+    if selected != role_provider.strip().lower():
         role_model = ''
-    model = (model_name or role_model or getattr(settings, f'{selected.upper()}_MODEL_NAME', '')).strip()
+    task_model = task.get('model', '') if task_provider == selected else ''
+    model = (model_name or task_model or role_model or getattr(settings, f'{selected.upper()}_MODEL_NAME', '')).strip()
     if not model:
         raise ImproperlyConfigured(f'Configure a model for the {selected} provider.')
     return selected, model
 
 
-@lru_cache(maxsize=8)
 def get_llm(model_name=None, *, provider=None, role='specialist'):
     selected, model = resolve_llm_selection(model_name, provider=provider, role=role)
+    return _provider_model(selected, model, role)
+
+
+@lru_cache(maxsize=16)
+def _provider_model(selected, model, role):
     setting = PROVIDER_KEYS[selected]
     key = getattr(settings, setting, '').strip()
     if not key:
         raise ImproperlyConfigured(f'Set {setting} in the repository-root .env file or environment.')
-    callbacks = [LLMUsage(selected, model, role)] if settings.LLM_USAGE_LOG_ENABLED else None
+    callbacks = [LLMUsage(selected, model, role)]
     if selected == 'cerebras':
         return AgentixCerebras(
             model=model, api_key=key, base_url='https://api.cerebras.ai/v1', temperature=0,
@@ -204,4 +225,5 @@ def _clear_factory_cache(setting, **kwargs):
         get_llm.cache_clear()
 
 
+get_llm.cache_clear = _provider_model.cache_clear
 setting_changed.connect(_clear_factory_cache)

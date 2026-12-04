@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+from functools import lru_cache
 from secrets import token_hex
 from datetime import date, datetime
 from hashlib import sha256
@@ -95,6 +96,11 @@ def compact_json(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
 
 
+@lru_cache(maxsize=128)
+def capability_schema(input_schema):
+    return input_schema.model_json_schema()
+
+
 def capability_context(visible, request):
     # Every authorized operation remains selectable. Expand field types and enums
     # only for the handful whose names best match this turn.
@@ -108,7 +114,7 @@ def capability_context(visible, request):
     detailed = {name for name in ranked[:8] if words(name.partition('.')[2]) & terms}
     entries = []
     for name, (_, cap) in visible.items():
-        schema = cap.input_schema.model_json_schema()
+        schema = capability_schema(cap.input_schema)
         required = set(schema.get('required', ()))
         inputs = {key: ('required' if key in required else 'optional')
                   for key in schema.get('properties', {})}
@@ -372,29 +378,6 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
             )
             workflow = remember_request and _create_and_match(effective, visible)
             trusted_deadline = context.project_deadline
-            evidence = {
-                'capabilities': capability_context(visible, effective),
-                'limits': {'max_tasks': limits.max_tasks, 'max_depth': limits.max_depth},
-                'project_id': project_id,
-                'trusted_project_deadline': context.project_deadline,
-                'explicit_request_deadline': requested_deadline.isoformat() if requested_deadline else None,
-                'project_requirements': compact_json(state.get('project_requirements', {}))[:1000],
-                'previous_results': [
-                    {'task_id': item.task_id, 'capability': item.capability, 'status': item.status}
-                    for item in list(state.get(
-                        'previous_results' if execute_mock or use_previous_results else 'results', {}
-                    ).values())[-20:]
-                ],
-            }
-            history_limit = settings.LLM_PLANNER_HISTORY_MESSAGES
-            recent_messages = state.get('messages', [])[-history_limit:] if history_limit else ()
-            history = planner_history(recent_messages)
-            messages = [
-                SystemMessage(content=PROMPT.read_text(encoding='utf-8')),
-                *history,
-                HumanMessage(content='Server-provided planning context as JSON:\n' + compact_json(evidence)),
-                HumanMessage(content=effective),
-            ]
             def invoke(provider, model):
                 configure_attempt(provider, model)
                 payload = [message.content for message in messages]
@@ -466,6 +449,29 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                         response='Please provide one valid project deadline in YYYY-MM-DD format before saving and matching.',
                     )
                 else:
+                    evidence = {
+                        'capabilities': capability_context(visible, effective),
+                        'limits': {'max_tasks': limits.max_tasks, 'max_depth': limits.max_depth},
+                        'project_id': project_id,
+                        'trusted_project_deadline': context.project_deadline,
+                        'explicit_request_deadline': requested_deadline.isoformat() if requested_deadline else None,
+                        'project_requirements': compact_json(state.get('project_requirements', {}))[:1000],
+                        'previous_results': [
+                            {'task_id': item.task_id, 'capability': item.capability, 'status': item.status}
+                            for item in list(state.get(
+                                'previous_results' if execute_mock or use_previous_results else 'results', {}
+                            ).values())[-20:]
+                        ],
+                    }
+                    history_limit = settings.LLM_PLANNER_HISTORY_MESSAGES
+                    recent_messages = state.get('messages', [])[-history_limit:] if history_limit else ()
+                    history = planner_history(recent_messages)
+                    messages = [
+                        SystemMessage(content=PROMPT.read_text(encoding='utf-8')),
+                        *history,
+                        HumanMessage(content='Server-provided planning context as JSON:\n' + compact_json(evidence)),
+                        HumanMessage(content=effective),
+                    ]
                     stage = 'provider_request'
                     if planner is None and settings.SUPERVISOR_FALLBACK_ENABLED:
                         result = invoke_with_fallback(invoke, metadata)

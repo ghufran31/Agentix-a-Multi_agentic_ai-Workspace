@@ -16,6 +16,7 @@ from .approvals import ApprovalDecision, ApprovalRequest
 from .builder import build_persistent_graph
 from .clarifications import project_reply_id
 from .events import stream_execution
+from .recovery import retry_update, retryable_task_ids
 
 _PROJECT_REFERENCE = re.compile(
     r'\b(?P<noun>projects?)(?:\s+(?P<label>ids?)\b\s*[:=#]?\s*|\s*#\s*|\s+)'
@@ -168,7 +169,7 @@ class SupervisorConversations:
         if events is None:
             return self._graph.invoke(data, config, context=context, durability='sync')
         return stream_execution(self._graph, data, config, context, execution_id, events,
-                                workspace_details=workspace_details)
+                                workspace_details=workspace_details, registry=self._registry)
 
     def resume(self, thread, user, company_id, *, approval_id, execution_id, approved, events=None,
                workspace_details=False):
@@ -197,3 +198,20 @@ class SupervisorConversations:
                 raise PermissionDenied('The capability is no longer authorized.')
             command = Command(resume={interrupts[0].id: decision.model_dump()})
             return self._run(command, config, context, execution_id, events, workspace_details=workspace_details)
+
+    def retry(self, thread, user, company_id, *, execution_id, task_ids, events=None, workspace_details=False):
+        context = self._context(user, company_id)
+        config = self._config(thread, context)
+        with self._store.lock(config['configurable']['thread_id']):
+            snapshot = self._graph.get_state(config)
+            state = snapshot.values
+            if (snapshot.next or state.get('execution_id') != execution_id
+                    or not state.get('execution_summary')):
+                raise ConversationConflict('The completed workflow checkpoint is no longer available.')
+            if not task_ids or set(task_ids) != set(retryable_task_ids(state)):
+                raise ConversationConflict('The selected workflow failures cannot be retried.')
+            visible = self._registry.visible(context, allow_approvals=True)
+            if any(state['results'][key].capability not in visible for key in task_ids):
+                raise PermissionDenied('A failed capability is no longer authorized.')
+            retry_config = self._graph.update_state(config, retry_update(state, task_ids), as_node='execute')
+            return self._run(None, retry_config, context, execution_id, events, workspace_details=workspace_details)

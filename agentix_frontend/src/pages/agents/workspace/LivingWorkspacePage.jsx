@@ -250,6 +250,7 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
       list: demo ? { isSuccess: true } : history, messages: demo ? { isSuccess: true } : messages,
     }}
     onSend={send}
+    onRetry={() => !demo && control("retry")}
     onStop={() => demo ? controller.current?.stop() : control("cancel")}
     onRestartDemo={() => send(demoPrompt, true)}
     run={run}

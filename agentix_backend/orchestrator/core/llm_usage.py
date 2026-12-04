@@ -1,16 +1,99 @@
 import logging
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
+from decimal import Decimal, InvalidOperation
 from threading import Lock
 from time import monotonic
 
+from django.conf import settings
 from langchain_core.callbacks import BaseCallbackHandler
 
 
 logger = logging.getLogger('agentix.llm.usage')
+_capture = ContextVar('agentix_llm_capture', default=None)
+TOKEN_FIELDS = ('input_tokens', 'output_tokens', 'total_tokens')
+
+
+@contextmanager
+def capture_usage():
+    records = []
+    reset = _capture.set(records)
+    try:
+        yield records
+    finally:
+        _capture.reset(reset)
+
+
+def estimate_cost(provider, model, tokens):
+    prices = settings.LLM_PRICING_USD_PER_MILLION.get(f'{provider}:{model}')
+    if not isinstance(prices, dict) or not all(type(tokens.get(key)) is int for key in TOKEN_FIELDS[:2]):
+        return None
+    try:
+        rates = [Decimal(str(prices[key])) for key in ('input', 'output')]
+        if any(not rate.is_finite() or rate < 0 or rate > 10000 for rate in rates):
+            return None
+        return sum(rate * tokens[key] for rate, key in zip(rates, TOKEN_FIELDS[:2])) / 1000000
+    except (KeyError, InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def summarize_usage(records, fallback, *, calls_key=None, default_zero=False):
+    if records:
+        priced = [record.get('estimated_cost_usd') for record in records]
+        metrics = {'llm_calls': len(records), 'llm_latency_ms': sum(record['latency_ms'] for record in records)}
+        for key in TOKEN_FIELDS:
+            if all(key in record for record in records):
+                metrics[key] = sum(record[key] for record in records)
+        if all(cost is not None for cost in priced):
+            metrics['estimated_cost_usd'] = format(sum(priced), 'f')
+        return metrics
+
+    calls = fallback.get(calls_key) if calls_key else fallback.get('model_requests', fallback.get('model_responses'))
+    if type(calls) is not int and fallback.get('provider_used') is not False and not default_zero:
+        return {}
+    calls = calls if type(calls) is int else 0
+    metrics = {'llm_calls': calls}
+    for key in TOKEN_FIELDS:
+        if type(fallback.get(key)) is int and fallback[key] >= 0 and (calls <= 1 or key == 'total_tokens' and not calls_key):
+            metrics[key] = fallback[key]
+    return metrics
+
+
+def public_metrics(metadata):
+    usage = metadata.get('usage_metrics') or {}
+    metrics = {key: usage[key] for key in ('llm_calls', 'llm_latency_ms', *TOKEN_FIELDS)
+               if type(usage.get(key)) is int and 0 <= usage[key] <= 10**12}
+    duration = metadata.get('duration_ms', usage.get('duration_ms'))
+    if type(duration) in (int, float) and 0 <= duration <= 10**12:
+        metrics['duration_ms'] = duration
+    cost = usage.get('estimated_cost_usd')
+    if isinstance(cost, str) and re.fullmatch(r'\d{1,12}(?:\.\d{1,15})?', cost):
+        metrics['estimated_cost_usd'] = cost
+    return metrics
+
+
+def workflow_metrics(state, *, duration_ms):
+    metadata = state.get('metadata', {})
+    parts = [public_metrics(metadata)]
+    parts.extend(public_metrics(attempt) for attempt in metadata.get('prior_attempt_metrics', []))
+    parts.extend(public_metrics(result.metadata) for result in state.get('results', {}).values()
+                 if result.status != 'blocked' and result.metadata)
+    metrics = {'duration_ms': duration_ms}
+    if all('llm_calls' in part for part in parts):
+        metrics['llm_calls'] = sum(part['llm_calls'] for part in parts)
+    for key in TOKEN_FIELDS:
+        if all(key in part or part.get('llm_calls') == 0 for part in parts):
+            metrics[key] = sum(part.get(key, 0) for part in parts)
+    if metrics.get('llm_calls') and all('estimated_cost_usd' in part or part.get('llm_calls') == 0 for part in parts):
+        metrics['estimated_cost_usd'] = format(sum(Decimal(part.get('estimated_cost_usd', '0')) for part in parts), 'f')
+    return metrics
 
 
 class LLMUsage(BaseCallbackHandler):
     """Log one bounded metric record per LangChain model call, including streams."""
+
+    run_inline = True
 
     def __init__(self, provider, model, role):
         self.provider = provider
@@ -21,7 +104,7 @@ class LLMUsage(BaseCallbackHandler):
 
     def on_chat_model_start(self, serialized, messages, *, run_id, **kwargs):
         with self._lock:
-            self._starts[run_id] = monotonic()
+            self._starts[run_id] = (monotonic(), _capture.get())
 
     def on_llm_end(self, response, *, run_id, **kwargs):
         usage = {}
@@ -43,11 +126,18 @@ class LLMUsage(BaseCallbackHandler):
 
     def _record(self, run_id, outcome, usage, status=None):
         with self._lock:
-            started = self._starts.pop(run_id, None)
-        if started is None:
+            entry = self._starts.pop(run_id, None)
+        if entry is None:
+            return
+        started, capture = entry
+        latency = round((monotonic() - started) * 1000)
+        if capture is not None:
+            capture.append({'latency_ms': latency, **usage,
+                            'estimated_cost_usd': estimate_cost(self.provider, self.model, usage)})
+        if not settings.LLM_USAGE_LOG_ENABLED:
             return
         logger.info(
             'llm_call provider=%s model=%s role=%s outcome=%s latency_ms=%d status=%s input_tokens=%s output_tokens=%s total_tokens=%s',
-            self.provider, self.model, self.role, outcome, round((monotonic() - started) * 1000),
+            self.provider, self.model, self.role, outcome, latency,
             status, usage.get('input_tokens'), usage.get('output_tokens'), usage.get('total_tokens'),
         )
