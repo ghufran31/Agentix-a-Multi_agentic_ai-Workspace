@@ -29,7 +29,8 @@ export function makePedestrian(spot, ordinal, random = Math.random) {
   return {
     route, home: route, x: route.points[0][0], z: route.points[0][1], yaw: 0,
     state: "seated", age: 0, distance: 0, pace: 0, destination: 0, ordinal,
-    rest: 2.8 + ordinal * 0.72 + random() * 3.4,
+    rest: 3 + ordinal * 0.72 + random() * 7,
+    deskUntil: 1.5 + random() * 3, deskActivity: "casual", returningForWork: false,
   }
 }
 
@@ -50,7 +51,7 @@ function face(person, yaw, dt) {
   return false
 }
 
-function walk(person, target, dt) {
+function walk(person, target, dt, neighbors) {
   const { distance, route } = person
   const forward = target > distance
   const leg = route.stops.findIndex((stop, index) => index && (forward ? distance < stop : distance <= stop)) - 1
@@ -65,35 +66,48 @@ function walk(person, target, dt) {
   const remaining = Math.abs(stop - distance)
   const speed = Math.min(WALK_SPEED, Math.max(0.28, Math.sqrt(3.5 * remaining)), person.pace + 2.8 * dt)
   const amount = Math.min(remaining, dt * speed)
+  const next = amount === remaining ? stop : distance + direction * amount
+  const progress = (next - route.stops[leg]) / (route.stops[leg + 1] - route.stops[leg])
+  const nextX = x + (endX - x) * progress
+  const nextZ = z + (endZ - z) * progress
+  if (neighbors) {
+    for (const other of neighbors.values()) {
+      if (other !== person && (nextX - other.x) ** 2 + (nextZ - other.z) ** 2 < 0.8 ** 2) {
+        person.pace = 0
+        return
+      }
+    }
+  }
   person.pace = amount / dt
-  person.distance = amount === remaining ? stop : distance + direction * amount
-  const progress = (person.distance - route.stops[leg]) / (route.stops[leg + 1] - route.stops[leg])
-  person.x = x + (endX - x) * progress
-  person.z = z + (endZ - z) * progress
+  person.distance = next
+  person.x = nextX
+  person.z = nextZ
   if (person.distance === stop) person.pace = 0
 }
 
-export function stepPedestrian(person, dt, shouldDock, random = Math.random) {
+export function stepPedestrian(person, dt, shouldDock, random = Math.random, neighbors) {
   if (dt <= 0) return person
+  if (shouldDock && person.state !== "seated") person.returningForWork = true
+  const dock = shouldDock || person.returningForWork
   person.age += dt
   switch (person.state) {
     case "seated":
-      if (!shouldDock && (person.visit || person.age >= person.rest)) {
+      if (!dock && (person.visit || (!person.reserved && person.age >= person.rest))) {
         person.route = person.visit ? makeRoute([person.home.points[0], ...person.visit.points]) : person.home
         const [, corner, end] = person.route.stops
         person.destination = person.visit ? person.route.stops.at(-1) : corner + (end - corner) * (0.56 + 0.44 * random())
         state(person, "standingUp")
-      } else if (shouldDock) person.age = 0
+      } else if (dock) person.age = 0
       break
     case "standingUp":
-      if (person.age >= STAND_TIME) state(person, shouldDock ? "aligning" : "outbound")
+      if (person.age >= STAND_TIME) state(person, dock ? "aligning" : "outbound")
       break
     case "outbound":
     case "paused":
-      if (shouldDock || (person.state === "paused" && !person.visit && person.age >= person.rest)) {
+      if (dock || (!person.visit && person.reserved) || (person.state === "paused" && !person.visit && person.age >= person.rest)) {
         state(person, "returning")
       } else if (person.state === "outbound") {
-        walk(person, person.destination, dt)
+        walk(person, person.destination, dt, neighbors)
         if (person.distance === person.destination) {
           person.rest = 1.4 + random() * 2.7
           state(person, "paused")
@@ -101,7 +115,7 @@ export function stepPedestrian(person, dt, shouldDock, random = Math.random) {
       } else if (person.visit) face(person, person.visit.yaw, dt)
       break
     case "returning":
-      if (person.distance > 0) walk(person, 0, dt)
+      if (person.distance > 0) walk(person, 0, dt, neighbors)
       if (person.distance === 0) state(person, "aligning")
       break
     case "aligning":
@@ -110,17 +124,21 @@ export function stepPedestrian(person, dt, shouldDock, random = Math.random) {
     case "sittingDown":
       if (person.age >= SIT_TIME) {
         state(person, "seated")
+        person.returningForWork = false
         person.rest = 9 + person.ordinal * 0.75 + random() * 15
+        person.deskUntil = 2 + random() * 4
+        person.deskActivity = random() < 0.6 ? "casual" : "seated"
       }
       break
   }
   return person
 }
 
-export function characterClip(person, status) {
+export function characterClip(person, status, supervisorPhase) {
   if (person.state === "standingUp" || person.state === "sittingDown") return person.state
   if (person.state === "paused" && person.visit?.gesture) return person.visit.gesture
   if (person.state !== "seated") return person.pace > 0 ? "walk" : "stand"
-  if (status === "waiting_approval") return "reading"
-  return status === "running" ? "typing" : "seated"
+  if (status === "running") return supervisorPhase ?? "typing"
+  if (status === "waiting_approval" || status === "queued" || status === "waiting_dependency") return "reading"
+  return (status === "idle" || person.age > 2) && person.age < person.deskUntil ? person.deskActivity : "seated"
 }

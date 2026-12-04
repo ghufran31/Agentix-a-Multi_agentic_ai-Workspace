@@ -4,8 +4,8 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber"
 import { PCFShadowMap, Vector3 } from "three"
 import { OfficeFurniture, Workstation } from "./OfficeFurniture"
 import { OfficeCharacter } from "./OfficeCharacter"
-import { officeAgentStatus, officeRoster } from "./officeState"
-import { advanceSocialSchedule, createSocialSchedule } from "./officeSocial"
+import { officeAgentStatus, officeRoster, supervisorPose } from "./officeState"
+import { advanceOffice, createSocialSchedule } from "./officeSocial"
 import { observeOfficeContext } from "./officeContext"
 import { fitOfficeCamera, OFFICE_CAMERA_POSITION, OFFICE_TARGET } from "./officeCamera"
 import { placeOfficeLabels } from "./officeLabels"
@@ -51,7 +51,8 @@ function AssetLoading() {
   return active ? <p className="office-model-loading" role="status">Loading office characters…</p> : null
 }
 
-function IdleClock({ motion, people, statuses, social }) {
+function IdleClock({ motion, people, statuses }) {
+  const social = useRef(null)
   const invalidate = useThree(state => state.invalidate)
   useEffect(() => {
     if (!motion) return
@@ -59,7 +60,9 @@ function IdleClock({ motion, people, statuses, social }) {
     return () => clearInterval(timer)
   }, [motion, invalidate])
   useFrame((_, delta) => {
-    if (motion) advanceSocialSchedule(social.current, people.current, statuses, Math.min(delta, 0.25))
+    if (!motion) return
+    social.current ??= createSocialSchedule()
+    advanceOffice(social.current, people.current, statuses, delta)
   }, -2)
   return null
 }
@@ -95,7 +98,6 @@ export default function OfficeScene({ agents, run, selectedAgent, onSelectAgent,
   const characters = officeRoster(agents)
   const positions = useRef(new Map())
   const people = useRef(new Map())
-  const social = useRef(createSocialSchedule())
   const statuses = new Map(characters.filter(({ agent }) => agent).map(({ agent }) => [agent.id, officeAgentStatus(run, agent.id)]))
 
   return (
@@ -110,7 +112,7 @@ export default function OfficeScene({ agents, run, selectedAgent, onSelectAgent,
           shadow-mapSize={[1024, 1024]} shadow-camera-left={-16} shadow-camera-right={16}
           shadow-camera-top={15} shadow-camera-bottom={-15} shadow-normalBias={0.035} />
         <CameraRig controlRef={controlRef} rotate={rotate} />
-        <IdleClock motion={motion} people={people} statuses={statuses} social={social} />
+        <IdleClock motion={motion} people={people} statuses={statuses} />
         <ProjectLabels labels={labels} labelNodes={labelNodes} positions={positions}
           selectedAgent={selectedAgent} statuses={statuses} />
         <OfficeFurniture />
@@ -122,7 +124,8 @@ export default function OfficeScene({ agents, run, selectedAgent, onSelectAgent,
               <Workstation spot={spot} running={status === "running"} />
               <Suspense fallback={null}>
                 <OfficeCharacter spot={spot} ordinal={ordinal} status={status} selected={selectedAgent === spot.agent.id}
-                  onSelect={onSelectAgent} motion={motion} positions={positions} people={people} social={social} />
+                  onSelect={onSelectAgent} motion={motion} positions={positions} people={people}
+                  supervisorPhase={spot.agent.id === "supervisor" ? supervisorPose(run) : undefined} />
               </Suspense>
             </group>
           )

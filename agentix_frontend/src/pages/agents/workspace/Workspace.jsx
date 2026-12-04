@@ -18,6 +18,7 @@ import { SuggestedActions } from "./SuggestedActions.jsx"
 import { textOutsideResearchCards } from "./richResults.js"
 import { responseActions } from "./suggestedActions.js"
 import "./workspace.css"
+import "./immersiveWorkspace.css"
 
 const prompts = [
   "Find the best employees for my project.",
@@ -177,7 +178,7 @@ function ChatMessage({ message, tasks, onCopy, demo, streaming, onSelectEntity, 
   )
 }
 
-function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, controls, demo, approvalReview }) {
+function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, controls, demo, approvalReview, immersive }) {
   const [draft, setDraft] = useState("")
   const [copyStatus, setCopyStatus] = useState("")
   const messages = conversation?.messages ?? emptyMessages
@@ -192,7 +193,16 @@ function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, 
 
   useEffect(() => {
     if (pinned.current) scrollToEnd()
-  }, [messages])
+  }, [messages, immersive])
+
+  useEffect(() => {
+    if (!immersive || !scrollRef.current) return
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) scrollToEnd()
+    })
+    observer.observe(scrollRef.current)
+    return () => observer.disconnect()
+  }, [immersive])
 
   async function send(event) {
     event.preventDefault()
@@ -267,12 +277,17 @@ function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, 
 }
 
 const constrainPanel = (value) => Math.min(52, Math.max(30, value))
+const constrainChatPanel = (value) => Math.min(55, Math.max(25, value))
 const wideLayout = "(min-width: 1180px)"
 
 export function Workspace({ office, activity, conversations = [], activeConversation, onSelectConversation, onNewConversation, onRenameConversation, onDeleteConversation, historyControls, onSend, onStop, onRetry, onRestartDemo, run, demo, onModeChange, connectionLabel, approvalReview }) {
   const [filter, setFilter] = useState("")
   const [historyOpen, setHistoryOpen] = useState(() => typeof window !== "undefined" && window.matchMedia(wideLayout).matches)
   const [activityOpen, setActivityOpen] = useState(true)
+  const [immersive, setImmersive] = useState(false)
+  const [chatOpen, setChatOpen] = useState(true)
+  const [chatWidth, setChatWidth] = useState(33)
+  const [immersiveActivity, setImmersiveActivity] = useState(false)
 
   const [panelWidth, setPanelWidth] = useState(34)
   const searchRef = useRef(null)
@@ -280,6 +295,29 @@ export function Workspace({ office, activity, conversations = [], activeConversa
   const activityRef = useRef(null)
   const focusSearch = useRef(false)
   const focusActivity = useRef(false)
+  const reviewTrigger = useRef(null)
+
+  useEffect(() => {
+    if (!immersive) return
+    const layout = layoutRef.current
+    const onFullscreenChange = () => {
+      if (document.fullscreenElement !== layout) setImmersive(false)
+    }
+    const onEscape = (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      if (immersiveActivity) {
+        event.preventDefault()
+        setImmersiveActivity(false)
+        reviewTrigger.current?.focus()
+      } else if (!document.fullscreenElement) setImmersive(false)
+    }
+    document.addEventListener("fullscreenchange", onFullscreenChange)
+    document.addEventListener("keydown", onEscape)
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange)
+      document.removeEventListener("keydown", onEscape)
+    }
+  }, [immersive, immersiveActivity])
 
   useEffect(() => {
     const viewport = window.matchMedia(wideLayout)
@@ -296,14 +334,35 @@ export function Workspace({ office, activity, conversations = [], activeConversa
   }, [historyOpen])
 
   useEffect(() => {
-    if (activityOpen && focusActivity.current) {
+    if ((immersive ? immersiveActivity : activityOpen) && focusActivity.current) {
       activityRef.current?.focus()
       focusActivity.current = false
     }
-  }, [activityOpen])
+  }, [activityOpen, immersive, immersiveActivity])
+
+  async function toggleImmersive() {
+    const layout = layoutRef.current
+    if (immersive) {
+      if (document.fullscreenElement === layout) {
+        try { await document.exitFullscreen() } catch { return }
+      }
+      setImmersive(false)
+      return
+    }
+    setImmersiveActivity(false)
+    setImmersive(true)
+    try { await layout.requestFullscreen?.() } catch { /* Keep viewport mode when fullscreen is unavailable. */ }
+  }
 
   function reviewActivity() {
-    if (activityOpen) activityRef.current?.focus()
+    if (immersive) {
+      reviewTrigger.current = document.activeElement
+      if (immersiveActivity) activityRef.current?.focus()
+      else {
+        focusActivity.current = true
+        setImmersiveActivity(true)
+      }
+    } else if (activityOpen) activityRef.current?.focus()
     else {
       focusActivity.current = true
       setActivityOpen(true)
@@ -323,12 +382,17 @@ export function Workspace({ office, activity, conversations = [], activeConversa
     setPanelWidth(constrainPanel((bounds.right - event.clientX) / bounds.width * 100))
   }
 
+  function resizeChat(event) {
+    const bounds = layoutRef.current.getBoundingClientRect()
+    setChatWidth(constrainChatPanel((event.clientX - bounds.left) / bounds.width * 100))
+  }
+
   function closeCompactHistory() {
     if (!window.matchMedia(wideLayout).matches) setHistoryOpen(false)
   }
 
   return (
-    <div className="aw-workspace">
+    <div className="aw-workspace" data-immersive={immersive}>
       <WorkspaceHeader onSearch={startSearch} onToggleHistory={() => setHistoryOpen((open) => !open)} onToggleActivity={() => setActivityOpen((open) => !open)} historyOpen={historyOpen} activityOpen={activityOpen} />
       <div className="aw-demo-bar">
         <span role="status"><CircleHelp size={15} aria-hidden="true" /><strong>{demo ? "Demo mode" : connectionLabel}</strong>{demo && <span className="aw-demo-description">Simulated execution and results</span>}</span>
@@ -337,7 +401,9 @@ export function Workspace({ office, activity, conversations = [], activeConversa
           <button type="button" onClick={onModeChange}>{demo ? "Live workspace" : "Try demo"}</button>
         </div>
       </div>
-      <div className="aw-layout" data-history={historyOpen} data-activity={activityOpen} style={{ "--aw-panel-width": `${panelWidth}%` }} ref={layoutRef}>
+      <div className="aw-layout" data-history={historyOpen} data-activity={activityOpen} data-immersive={immersive}
+        data-chat-open={chatOpen} data-immersive-activity={immersiveActivity}
+        style={{ "--aw-panel-width": `${panelWidth}%`, "--aw-immersive-chat-width": `${chatWidth}%` }} ref={layoutRef}>
         <ConversationHistory open={historyOpen} conversations={conversations} activeId={activeConversation?.id} filter={filter} setFilter={setFilter} searchRef={searchRef} onSelect={(id) => {
           onSelectConversation(id)
           closeCompactHistory()
@@ -346,15 +412,28 @@ export function Workspace({ office, activity, conversations = [], activeConversa
           setFilter("")
           closeCompactHistory()
         }} onClose={() => setHistoryOpen(false)} onRename={onRenameConversation} onDelete={onDeleteConversation} controls={historyControls} demo={demo} />
-        <main className="aw-center">
+        <main className="aw-center" id="aw-supervisor-panel" inert={immersive && !chatOpen}>
           <section className="aw-pane aw-chat" aria-labelledby="aw-chat-title">
-            <header className="aw-pane-heading"><h2 id="aw-chat-title"><Sparkles size={17} /> Supervisor Chat</h2></header>
+            <header className="aw-pane-heading"><h2 id="aw-chat-title"><Sparkles size={17} /> Supervisor Chat</h2>
+              {immersive && <IconButton label="View agent activity" icon={LayoutGrid} onClick={reviewActivity} />}
+            </header>
             {historyControls.error && <p className="aw-history-error" role="alert">{historyControls.error}</p>}
             <SupervisorChat key={activeConversation?.id ?? "new"} conversation={activeConversation} run={run} onSend={onSend} onStop={onStop}
-              onRetry={onRetry} onReview={reviewActivity} controls={historyControls} demo={demo} approvalReview={approvalReview} />
+              onRetry={onRetry} onReview={reviewActivity} controls={historyControls} demo={demo} approvalReview={approvalReview} immersive={immersive} />
           </section>
         </main>
-        {activityOpen && <div className="aw-splitter" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Resize office and activity" aria-controls="aw-right-panel" aria-valuemin={30} aria-valuemax={52} aria-valuenow={Math.round(panelWidth)} aria-valuetext={`${Math.round(panelWidth)} percent`} onPointerDown={(event) => {
+        {immersive && chatOpen && <div className="aw-splitter aw-immersive-splitter" role="separator" tabIndex={0} aria-orientation="vertical"
+          aria-label="Resize Supervisor Chat" aria-controls="aw-supervisor-panel" aria-valuemin={25} aria-valuemax={55} aria-valuenow={Math.round(chatWidth)}
+          onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) resizeChat(event)
+          }} onKeyDown={(event) => {
+            const adjustment = { ArrowLeft: -3, ArrowRight: 3, Home: -100, End: 100 }[event.key]
+            if (adjustment === undefined) return
+            event.preventDefault()
+            setChatWidth((value) => constrainChatPanel(value + adjustment))
+          }} />}
+        {!immersive && activityOpen && <div className="aw-splitter" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Resize office and activity" aria-controls="aw-right-panel" aria-valuemin={30} aria-valuemax={52} aria-valuenow={Math.round(panelWidth)} aria-valuetext={`${Math.round(panelWidth)} percent`} onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId)
           layoutRef.current.dataset.resizing = "true"
           resize(event)
@@ -371,10 +450,16 @@ export function Workspace({ office, activity, conversations = [], activeConversa
         <aside id="aw-right-panel" className="aw-right" aria-label="Office and activity" hidden={!activityOpen}>
           <section className="aw-pane aw-office" aria-labelledby="aw-office-title">
             <header className="aw-pane-heading"><h2 id="aw-office-title"><Building2 size={17} /> Living AI Office</h2><IconButton label="Collapse office and activity" icon={PanelRightClose} onClick={() => setActivityOpen(false)} /></header>
-            <div className="aw-office-content">{office}</div>
+            <div className="aw-office-content">{office({ immersive, onToggleImmersive: toggleImmersive, chatOpen,
+              onToggleChat: () => setChatOpen((open) => !open) })}</div>
           </section>
-          <section className="aw-pane" aria-label="Agent activity" ref={activityRef} tabIndex={-1}>
-            <header className="aw-pane-heading"><h2>Agent Activity</h2></header>
+          <section className="aw-pane aw-activity-pane" aria-label="Agent activity" ref={activityRef} tabIndex={-1}>
+            <header className="aw-pane-heading"><h2>Agent Activity</h2>
+              {immersive && <IconButton label="Close agent activity" icon={PanelRightClose} onClick={() => {
+                setImmersiveActivity(false)
+                reviewTrigger.current?.focus()
+              }} />}
+            </header>
             <div className="aw-activity-content">{activity}</div>
           </section>
         </aside>

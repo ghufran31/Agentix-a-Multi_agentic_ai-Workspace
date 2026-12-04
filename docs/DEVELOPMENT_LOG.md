@@ -1,5 +1,35 @@
 # Development log
 
+## 2026-12-04 — Autonomous office activity
+
+- Idle characters now choose walk timings and shared visits locally. Meeting
+  guests alternate gestures, the coffee visitor lifts a mug, and the lounge
+  visitor pauses and looks around. Uninvolved characters can still use their
+  own aisles. Shared visits use designated participants and routes.
+- A scene-level motion controller reserves visit participants, checks spacing,
+  and sends assigned characters back to their original workstations. The
+  existing run state drives planning, coordination, typing and waiting poses.
+  Idle poses create no requests, execution events, or model usage.
+- All 19 focused frontend tests passed. Chrome showed walking, meetings,
+  coffee and lounge poses, and verified that a synthetic task interrupted
+  a meeting and returned Research to typing. Production build passed with
+  the existing CSS at-rule and bundle-size warnings.
+
+## 2026-12-04 — Immersive Living AI Office
+
+- Fullscreen office now opens the existing chat and 3D canvas side by side.
+  Chat starts at roughly one third of the desktop viewport, supports pointer
+  and keyboard resizing, and can collapse. On narrow screens it overlays the
+  office. Agent Activity remains available from the chat header.
+- Switching layouts keeps the same mounted chat and office and leaves the
+  conversation, WebSocket, and workflow lifecycle in the workspace page.
+  Browsers that decline native fullscreen use the viewport layout.
+- All 21 focused frontend tests passed. Chrome verified the viewport fallback
+  in light and dark themes with synthetic history and a pending approval. The
+  draft, visible message and single office canvas survived the layout change.
+  The narrow-screen check verified chat collapse and reopening. The production
+  build passed with the existing CSS at-rule and bundle-size warnings.
+
 ## 2026-12-04 — Workspace environment guidance
 
 - Documented concurrency, specialist model overrides, and token pricing in the

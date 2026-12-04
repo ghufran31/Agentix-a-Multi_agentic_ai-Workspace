@@ -64,12 +64,17 @@ and the return-to-desk behavior.
 
 ## Idle visits
 
-The office schedules one visit at a time. Research and RAG meet on separate
-standing marks beside the meeting table and alternate hand gestures and
-listening nods. Matching visits the coffee counter and Gmail visits the
-lounge. Visits have designated participants and fixed paths. Work takes
-priority and visitors return to their own desks if assigned a task. The
-scene runs no dialogue or audio.
+The office chooses one shared visit at a time from available activities. Research
+and RAG meet on separate standing marks and alternate gestures and nods. Matching
+visits the coffee counter and lifts a mug. Gmail pauses at the lounge. Visits
+reuse designated paths and participants, while other idle characters can still
+walk their workstation aisles or move casually at their desks.
+
+The motion controller checks spacing before each step and reserves visit
+participants until they return to their own desks. An assigned task interrupts
+the visit and starts the return without delaying execution. Existing run events
+drive the Supervisor's planning and coordination poses, typing, and waiting
+poses. Idle activity is silent and local to the scene.
 
 Browser verification showed both meeting gestures, the coffee and lounge
 arrivals, and both attendees returning to their chairs when the demo was

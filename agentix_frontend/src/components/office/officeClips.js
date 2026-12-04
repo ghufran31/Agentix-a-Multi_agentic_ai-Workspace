@@ -35,24 +35,34 @@ function sample(rig, lengths, name, ratio, seconds) {
   const walking = name === "walk"
   const stride = STEP_CYCLE * WALK_SPEED * 0.62
   const transition = name === "standingUp" || name === "sittingDown"
-  const seat = name === "seated" || name === "typing" || name === "reading"
+  const planning = name === "planning"
+  const coordinating = name === "coordinating"
+  const casual = name === "casual"
+  const seat = name === "seated" || name === "typing" || name === "reading" || planning || coordinating || casual
   const seatedness = seat ? 1 : transition ? smooth(name === "sittingDown" ? ratio : 1 - ratio) : 0
   const wave = walking ? Math.cos(ratio * 2 * Math.PI) : 0
   const beat = Math.sin(ratio * 2 * Math.PI)
   const speaking = name === "talk" ? Math.sin(Math.PI * ratio) ** 2 : 0
+  const sip = name === "sip" ? smooth(Math.min(1, ratio * 4, (1 - ratio) * 3)) : 0
   rig.scene.position.set(0, (0.63 - rig.hipHeight) * seatedness
     - (walking ? 0.046 + 0.019 * Math.cos(ratio * 4 * Math.PI) : 0.008 * (1 - seatedness)),
   -CHAIR_FRONT * seatedness)
   for (const { bone, local } of rig.bones.values()) bone.quaternion.copy(local)
   if (seat) {
-    composePose(rig, name === "typing" ? "working" : name === "reading" ? "reading" : "idle", seconds)
+    composePose(rig, name === "typing" || coordinating ? "working" : name === "reading" || planning ? "reading" : "idle", seconds)
+    if (planning || coordinating || casual) {
+      const head = rig.bones.get("Head").bone
+      head.rotateY(beat * (casual ? 0.14 : 0.10))
+      head.rotateX(Math.cos(ratio * 2 * Math.PI) * 0.035)
+    }
   } else {
     for (const [index, side] of SIDES.entries()) {
       const sign = index === 0 ? 1 : -1
       const gesture = side === "R" ? speaking : speaking * 0.35
-      pointBone(rig, `UpperArm.${side}`, sign * (0.13 + gesture * 0.12), -1, -sign * wave * 0.29 + seatedness * 0.24 + gesture * 0.32)
-      pointBone(rig, `LowerArm.${side}`, -sign * 0.09, -1 + seatedness * 0.65 + gesture * 1.18, 0.22 + seatedness * 0.72 + gesture * 0.52)
-      pointBone(rig, `Hand.${side}`, 0, -1 + seatedness * 0.75 + gesture * 0.95, 0.12 + seatedness * 0.75 + gesture * 0.55)
+      const drink = side === "R" ? sip : 0
+      pointBone(rig, `UpperArm.${side}`, sign * (0.13 + gesture * 0.12), -1 + drink * 0.6, -sign * wave * 0.29 + seatedness * 0.24 + gesture * 0.32 + drink * 0.45)
+      pointBone(rig, `LowerArm.${side}`, -sign * (0.09 + drink * 0.59), -1 + seatedness * 0.65 + gesture * 1.18 + drink * 2.6, 0.22 + seatedness * 0.72 + gesture * 0.52 - drink * 0.32)
+      pointBone(rig, `Hand.${side}`, 0, -1 + seatedness * 0.75 + gesture * 0.95 + drink * 2, 0.12 + seatedness * 0.75 + gesture * 0.55)
     }
     const { bone: chest } = rig.bones.get("Chest")
     chest.rotateX(transition ? Math.sin(ratio * Math.PI) * 0.19 : 0.025 + (name === "stand" ? Math.sin(ratio * 2 * Math.PI) * 0.018 : 0))
@@ -60,6 +70,12 @@ function sample(rig, lengths, name, ratio, seconds) {
     const head = rig.bones.get("Head").bone
     if (name === "talk") head.rotateX(beat * speaking * 0.09)
     if (name === "listen") head.rotateX((1 - Math.cos(ratio * 2 * Math.PI)) * 0.055)
+    if (name === "sip") head.rotateX(-sip * 0.12)
+    if (name === "relax") {
+      const sway = Math.sin(ratio * 2 * Math.PI)
+      chest.rotateZ(sway * 0.034)
+      head.rotateY(sway * 0.16)
+    }
   }
   for (const [index, side] of SIDES.entries()) {
     const phase = (ratio + index * 0.5) % 1
@@ -80,6 +96,7 @@ export function officeClips(source) {
   for (const [name, duration] of Object.entries({
     walk: STEP_CYCLE, stand: 2.4, standingUp: STAND_TIME, sittingDown: SIT_TIME,
     seated: 0.5, typing: Math.PI, reading: 0.5, talk: 2, listen: 2,
+    casual: 4, planning: 3.6, coordinating: Math.PI, sip: 3.2, relax: 4,
   })) {
     const times = []
     const positions = []

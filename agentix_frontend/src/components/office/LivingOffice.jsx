@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState } from "react"
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Expand, Minimize, Minus, Plus, RotateCcw, Settings2 } from "lucide-react"
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Expand, MessageSquare, Minimize, Minus, Plus, RotateCcw, Settings2 } from "lucide-react"
 import { Vector3 } from "three"
 import { latestTask, officeAgentStatus, officeRoster, statusColor, statusLabel } from "./officeState"
 import { resetOfficeCamera } from "./officeCamera"
@@ -66,13 +66,11 @@ function OfficeFallback({ children, recovering = false, onRetry }) {
   )
 }
 
-export function LivingOffice({ agents = [], run, selectedAgent, onSelectAgent, embedded = false, demo = true }) {
+export function LivingOffice({ agents = [], run, selectedAgent, onSelectAgent, embedded = false, demo = true, immersive, onToggleImmersive, chatOpen, onToggleChat }) {
   const controls = useRef(null)
-  const panel = useRef(null)
   const labelNodes = useRef(new Map())
   const [quality, setQuality] = useState("balanced")
   const [settings, setSettings] = useState(false)
-  const [full, setFull] = useState(false)
   const [rotate, setRotate] = useState(false)
   const [reduced, setReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches)
   const [contextLost, setContextLost] = useState(false)
@@ -91,24 +89,6 @@ export function LivingOffice({ agents = [], run, selectedAgent, onSelectAgent, e
     media.addEventListener("change", update)
     return () => media.removeEventListener("change", update)
   }, [])
-
-  useEffect(() => {
-    const update = () => setFull(document.fullscreenElement === panel.current)
-    document.addEventListener("fullscreenchange", update)
-    return () => document.removeEventListener("fullscreenchange", update)
-  }, [])
-
-  function fullscreen() {
-    if (document.fullscreenElement === panel.current) {
-      document.exitFullscreen().catch(() => setFull(false))
-    } else if (full) {
-      setFull(false)
-    } else if (panel.current.requestFullscreen) {
-      panel.current.requestFullscreen().catch(() => setFull(true))
-    } else {
-      setFull(true)
-    }
-  }
 
   function zoom(multiplier) {
     if (!controls.current) return
@@ -140,16 +120,19 @@ export function LivingOffice({ agents = [], run, selectedAgent, onSelectAgent, e
   }
 
   return (
-    <section ref={panel} className={`living-office${full ? " office-fullscreen" : ""}`} data-embedded={embedded} aria-label="Living AI Office">
+    <section className="living-office" data-embedded={embedded} aria-label="Living AI Office">
       <header className="office-header">
         <div>
-          {(!embedded || full) && <h2>Living AI Office</h2>}
+          {(!embedded || immersive) && <h2>Living AI Office</h2>}
           <p><span className="office-status-dot office-demo-dot" /> {demo ? "Demonstration" : "Live execution"}</p>
         </div>
         <div className="office-actions">
           <CameraButton label="Office settings" onClick={() => setSettings(!settings)} pressed={settings}><Settings2 size={16} /></CameraButton>
-          <CameraButton label={full ? "Exit full screen office" : "Full screen office"} onClick={fullscreen}
-            pressed={full}>{full ? <Minimize size={16} /> : <Expand size={16} />}</CameraButton>
+          {immersive && <button className="office-icon-button" type="button" aria-controls="aw-supervisor-panel"
+            aria-expanded={chatOpen} aria-label={chatOpen ? "Hide Supervisor Chat" : "Show Supervisor Chat"}
+            title={chatOpen ? "Hide Supervisor Chat" : "Show Supervisor Chat"} onClick={onToggleChat}><MessageSquare size={16} /></button>}
+          <CameraButton label={immersive ? "Exit immersive workspace" : "Full screen office"} onClick={onToggleImmersive}
+            pressed={immersive}>{immersive ? <Minimize size={16} /> : <Expand size={16} />}</CameraButton>
         </div>
       </header>
       {settings && <div className="office-settings">

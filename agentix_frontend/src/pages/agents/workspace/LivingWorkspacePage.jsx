@@ -254,7 +254,7 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
     onStop={() => demo ? controller.current?.stop() : control("cancel")}
     onRestartDemo={() => send(demoPrompt, true)}
     run={run}
-    office={<OfficeBoundary><Suspense fallback={<p role="status">Loading the 3D office…</p>}><LivingOffice embedded demo={demo} {...agentProps} /></Suspense></OfficeBoundary>}
+    office={(layout) => <OfficeBoundary><Suspense fallback={<p role="status">Loading the 3D office…</p>}><LivingOffice embedded demo={demo} {...agentProps} {...layout} /></Suspense></OfficeBoundary>}
     approvalReview={!demo && run.approval?.status === "pending" &&
       <ApprovalCard approval={run.approval} demo={false} showRaw={false} {...approvalControls} />}
     activity={<AgentActivity {...agentProps} demo={demo} {...approvalControls} />}

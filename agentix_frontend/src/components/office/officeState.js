@@ -31,8 +31,17 @@ export function latestTask(run, agentId) {
 export function officeAgentStatus(run, agentId) {
   const direct = latestTask(run, agentId)
   if (direct) return direct.status
-  if (agentId === "supervisor" && run?.status === "running") return "running"
+  if (agentId === "supervisor") {
+    if (run?.status === "waiting") return "waiting_approval"
+    if (run?.status === "cancelling") return "queued"
+    if (["queued", "running", "completed", "partial", "failed", "cancelled"].includes(run?.status)) return run.status
+  }
   return "idle"
+}
+
+export function supervisorPose(run) {
+  if (run?.status !== "running") return undefined
+  return run.tasks?.length ? "coordinating" : "planning"
 }
 
 export function statusLabel(status) {

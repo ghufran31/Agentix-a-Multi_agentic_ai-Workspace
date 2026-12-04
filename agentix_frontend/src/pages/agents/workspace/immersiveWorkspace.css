@@ -1,0 +1,114 @@
+.aw-workspace[data-immersive="true"] > :is(.aw-header, .aw-demo-bar) {
+  visibility: hidden;
+}
+
+body:has(.aw-layout[data-immersive="true"]) {
+  overflow: hidden;
+}
+
+.aw-workspace .aw-layout[data-immersive="true"] {
+  --aw-immersive-gap: 12px;
+  --aw-immersive-chat-size: clamp(300px, var(--aw-immersive-chat-width), 55%);
+  --aw-immersive-track: calc(var(--aw-immersive-chat-size) + var(--aw-immersive-gap));
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  grid-template: minmax(0, 1fr) / var(--aw-immersive-track) minmax(0, 1fr);
+  gap: 0;
+  width: 100%;
+  height: 100dvh;
+  padding: 12px;
+  overflow: hidden;
+  isolation: isolate;
+  transition: none;
+  background: var(--aw-bg);
+  color: var(--aw-text);
+}
+
+.aw-layout[data-immersive="true"][data-chat-open="false"] {
+  --aw-immersive-track: 0px;
+}
+
+.aw-layout[data-immersive="true"] > .aw-history,
+.aw-layout[data-immersive="true"] .aw-office > .aw-pane-heading,
+.aw-layout[data-immersive="true"][data-immersive-activity="false"] .aw-activity-pane {
+  display: none;
+}
+
+.aw-layout[data-immersive="true"] > .aw-center {
+  position: absolute;
+  grid-area: auto;
+  margin: 0;
+  z-index: 2;
+  inset: 12px auto 12px 12px;
+  width: min(var(--aw-immersive-chat-size), calc(100% - 24px));
+  height: auto;
+  transition: opacity 160ms ease, transform 200ms ease, visibility 200ms;
+}
+
+.aw-layout[data-immersive="true"][data-chat-open="false"] > .aw-center {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-12px);
+  pointer-events: none;
+}
+
+.aw-layout[data-immersive="true"] .aw-chat,
+.aw-layout[data-immersive="true"] .aw-office,
+.aw-layout[data-immersive="true"] .aw-activity-pane {
+  border-radius: 18px;
+}
+
+.aw-layout[data-immersive="true"] .aw-chat > .aw-pane-heading {
+  background: var(--aw-glass);
+}
+
+.aw-layout[data-immersive="true"] .aw-chat-scroll {
+  overscroll-behavior: contain;
+}
+
+.aw-layout[data-immersive="true"] .aw-composer-area {
+  padding-inline: 12px;
+}
+
+.aw-layout[data-immersive="true"] > .aw-right:not([hidden]) {
+  grid-area: 1 / 2;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+}
+
+.aw-layout[data-immersive="true"] .aw-immersive-splitter {
+  position: absolute;
+  grid-area: auto;
+  z-index: 3;
+  inset: 12px auto 12px calc(12px + var(--aw-immersive-chat-size));
+  width: var(--aw-immersive-gap);
+}
+
+.aw-layout[data-immersive="true"] .aw-activity-pane {
+  position: absolute;
+  z-index: 5;
+  inset: auto 24px 24px auto;
+  width: min(400px, calc(100% - 48px));
+  max-height: min(65dvh, calc(100% - 96px));
+  box-shadow: var(--aw-shadow), 0 14px 40px #16122842;
+}
+
+@media (max-width: 899px) {
+  .aw-workspace .aw-layout[data-immersive="true"] {
+    --aw-immersive-track: 0px;
+    padding: 6px;
+  }
+
+  .aw-layout[data-immersive="true"] > .aw-center {
+    inset: 74px auto 12px 12px;
+    width: min(420px, calc(100% - 24px));
+    box-shadow: 0 12px 44px #16122850;
+    border-radius: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aw-layout[data-immersive="true"] > .aw-center { transition: none; }
+}

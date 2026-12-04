@@ -8,10 +8,10 @@ test("all seven pedestrians walk concurrently in separate routes and return to t
   const clips = people.map(() => new Set())
   const dt = 1 / 60
   let concurrent = 0
-  for (let frame = 0; frame < 1350; frame++) {
+  for (let frame = 0; frame < 1700; frame++) {
     for (const [index, person] of people.entries()) {
       const previous = [person.x, person.z]
-      stepPedestrian(person, dt, frame >= 510 + index * 30, () => 0.5)
+      stepPedestrian(person, dt, frame >= 720 + index * 30, () => 0.5)
       clips[index].add(characterClip(person, "idle"))
       assert.ok(Math.hypot(person.x - previous[0], person.z - previous[1]) <= WALK_SPEED * dt + 1e-9)
       for (const other of people.slice(0, index)) {
@@ -42,6 +42,20 @@ test("task assignment during the outbound leg follows the same path home without
   assert.equal(person.state, "returning")
   for (let frame = 0; frame < 450; frame++) stepPedestrian(person, dt, true)
   assert.equal(person.state, "seated")
+})
+
+test("a pedestrian yields to a blocked aisle and resumes when clear", () => {
+  const person = makePedestrian(OFFICE_SPOTS[1], 1, () => 0)
+  const dt = 1 / 60
+  while (person.distance < 0.1) stepPedestrian(person, dt, false, () => 0)
+  const blocker = { x: person.x + 0.8, z: person.z }
+  const people = new Map([["walker", person], ["blocker", blocker]])
+  const before = person.distance
+  stepPedestrian(person, dt, false, () => 0, people)
+  assert.equal(person.distance, before)
+  people.delete("blocker")
+  stepPedestrian(person, dt, false, () => 0, people)
+  assert.ok(person.distance > before)
 })
 
 test("walk routes are clear of foreign workstations and cabin walls", () => {

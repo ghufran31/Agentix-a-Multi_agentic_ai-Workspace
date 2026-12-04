@@ -78,7 +78,6 @@
 .office-agent-details > div { display: flex; align-items: center; justify-content: space-between; color: var(--office-ink); }
 .office-agent-details button { font-size: 1rem; color: var(--office-muted); cursor: pointer; }
 .office-agent-details p { margin: .25rem 0 0; }
-.office-fullscreen { position: fixed; inset: 0; z-index: 100; border-radius: 0; max-height: none; }
 .office-loading, .office-render-fallback { padding: 1rem 1.2rem; color: var(--office-muted); font-size: .8rem; }
 .office-model-loading {
   position: absolute; top: .7rem; left: .7rem; z-index: 12; color: var(--office-muted);
