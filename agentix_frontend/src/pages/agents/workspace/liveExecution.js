@@ -15,9 +15,9 @@ export function applyLiveEvent(run, event) {
   })
   const taskTools = run.tasks.find(task => task.id === data.task_id)?.tools
   switch (type) {
-    case "run.queued": return { ...initialRun, id, status: "queued" }
+    case "run.queued": return { ...initialRun, id, status: "queued", startedAt: timestamp }
     case "run.started":
-    case "run.resumed": return { ...run, status: "running" }
+    case "run.resumed": return { ...run, status: "running", startedAt: run.startedAt ?? timestamp }
     case "run.retry_queued": {
       const affected = new Set(data.task_ids ?? [])
       for (let size = -1; size !== affected.size;) {
@@ -27,12 +27,14 @@ export function applyLiveEvent(run, event) {
               task.dependencies?.some(id => affected.has(id))) affected.add(task.id)
         }
       }
-      return { ...run, status: "queued", messageId: undefined, response: "", error: "", metrics: undefined,
+      return { ...run, status: "queued", startedAt: timestamp, recovering: true,
+        messageId: undefined, response: "", error: "", metrics: undefined,
         retryTaskIds: [], approval: null, tasks: run.tasks.map(task => affected.has(task.id)
           ? { ...task, status: task.dependencies?.length ? "waiting_dependency" : "queued",
             error: undefined, startedAt: undefined, completedAt: undefined, tools: [] } : task) }
     }
     case "planner_decision": return { ...run, stage: label(data.status), error: label(data.error_code) }
+    case "plan_validated": return { ...run, planValidated: true }
     case "plan_summary": return {
       ...run, tasks: (data.tasks ?? []).map(task => ({
         id: task.task_id, agentId: agentId(task.capability), title: task.capability, capability: task.capability,
@@ -58,7 +60,7 @@ export function applyLiveEvent(run, event) {
     case "approval_requested": return {
       ...patchTask({ status: "waiting_approval" }), status: "waiting",
       approval: { id: data.approval_id, taskId: data.task_id, title: data.summary,
-        details: data.review, expiresAt: data.expires_at, status: "pending" },
+        capability: data.capability, details: data.review, expiresAt: data.expires_at, status: "pending" },
     }
     case "approval.decision_queued":
       return { ...run, status: "queued", approval: run.approval && { ...run.approval, status: "submitted" } }

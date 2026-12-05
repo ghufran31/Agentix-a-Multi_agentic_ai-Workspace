@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import {
-  ArrowDown, ArrowRight, ArrowUp, Building2, ChevronDown, CircleHelp, Copy,
-  LayoutGrid, MessageSquare, Moon, PanelLeftClose,
+  ArrowRight, Building2, ChevronDown, CircleHelp, Copy,
+  Ellipsis, LayoutGrid, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen,
   PanelRightClose, Plus, RotateCcw, Search, Settings, Sparkles,
-  Pencil, Square, Sun, Trash2, UserRound,
+  Pencil, Sun, Trash2, UserRound,
 } from "lucide-react"
 import { useActiveCompany } from "@/api/companies"
 import { useLogout } from "@/api/auth"
@@ -13,12 +13,17 @@ import { useUIStore } from "@/stores/uiStore"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/Dialog"
 import { WorkspaceMarkdown } from "./WorkspaceMarkdown"
+import { ChatComposer } from "./ChatComposer"
+import { canControlRun } from "./liveControls.js"
+import { groupConversations } from "./conversationSidebar.js"
+import { MessageSkeleton, ProcessingIndicator } from "./ProcessingIndicator"
 import { RichExecutionResults } from "./RichExecutionResult"
 import { SuggestedActions } from "./SuggestedActions.jsx"
 import { textOutsideResearchCards } from "./richResults.js"
 import { responseActions } from "./suggestedActions.js"
 import "./workspace.css"
 import "./immersiveWorkspace.css"
+import "./conversationSidebar.css"
 
 const prompts = [
   "Find the best employees for my project.",
@@ -28,15 +33,6 @@ const prompts = [
   "Summarize my unread emails.",
 ]
 const emptyMessages = []
-
-function historyGroup(value) {
-  const date = new Date(value)
-  const yesterday = new Date()
-  yesterday.setDate(yesterday.getDate() - 1)
-  if (date.toDateString() === new Date().toDateString()) return "Today"
-  if (date.toDateString() === yesterday.toDateString()) return "Yesterday"
-  return "Previous"
-}
 
 function IconButton({ label, icon: Icon, ...props }) {
   return <button type="button" className="aw-icon" aria-label={label} title={label} {...props}><Icon size={17} aria-hidden="true" /></button>
@@ -51,7 +47,7 @@ function WorkspaceHeader({ onSearch, onToggleHistory, onToggleActivity, historyO
   return (
     <header className="aw-header">
       <div className="aw-header-start">
-        <IconButton label={historyOpen ? "Hide conversations" : "Show conversations"} icon={PanelLeftClose} onClick={onToggleHistory} aria-expanded={historyOpen} aria-controls="aw-history" />
+        <IconButton label={historyOpen ? "Hide conversations" : "Show conversations"} icon={historyOpen ? PanelLeftClose : PanelLeftOpen} onClick={onToggleHistory} aria-expanded={historyOpen} aria-controls="aw-history" />
         <Link className="aw-brand" to="/agents" aria-label="Agentix AI Workspace">
           <span className="aw-brand-mark"><Sparkles size={18} aria-hidden="true" /></span>
           <span>Agentix</span>
@@ -86,14 +82,18 @@ function WorkspaceHeader({ onSearch, onToggleHistory, onToggleActivity, historyO
   )
 }
 
-function ConversationHistory({ conversations, activeId, filter, setFilter, searchRef, onSelect, onNew, onClose, onRename, onDelete, controls, demo, open }) {
+export function ConversationHistory({ conversations, activeId, filter, setFilter, searchRef, onSelect, onNew, onClose, onRename, onDelete, controls, demo, open }) {
   const [edit, setEdit] = useState(null)
   const [remove, setRemove] = useState(null)
   const [titleDraft, setTitleDraft] = useState("")
+  const historyRef = useRef(null)
+  useEffect(() => {
+    if (!open) historyRef.current?.querySelector(":popover-open")?.hidePopover()
+  }, [open])
   const { list, busy, available } = controls
   const visible = conversations.filter((conversation) => conversation.title.toLowerCase().includes(filter.trim().toLowerCase()))
   return (
-    <aside id="aw-history" className="aw-history" aria-label="Conversation history" inert={!open} aria-hidden={!open}>
+    <aside ref={historyRef} id="aw-history" className="aw-history" aria-label="Conversation history" inert={!open} aria-hidden={!open}>
       <div className="aw-history-top">
         <span>Conversations</span>
         <IconButton label="Close conversation history" icon={PanelLeftClose} onClick={onClose} />
@@ -105,21 +105,30 @@ function ConversationHistory({ conversations, activeId, filter, setFilter, searc
         {available && list.isPending && <p role="status">Loading conversations…</p>}
         {list.isError && <button type="button" className="aw-history-entry" onClick={() => list.refetch()}>Retry loading conversations</button>}
         {available && list.isSuccess && !visible.length && <p>{filter ? "No matching conversations in loaded history." : demo ? "Your demo chats will appear here." : "Your conversations will appear here."}</p>}
-        {["Today", "Yesterday", "Previous"].map((group) => {
-          const entries = visible.filter(({ createdAt }) => historyGroup(createdAt) === group)
-          return entries.length > 0 && (
-            <section key={group}>
-              <h2>{group}</h2>
-              {entries.map(row => <div className="aw-history-row" key={row.id}>
+        {groupConversations(visible).map(({ label, rows }) => (
+            <section key={label}>
+              <h2>{label}</h2>
+              {rows.map(row => <div className="aw-history-row" key={row.id} data-selected={row.id === activeId || undefined}>
                 <button className="aw-history-entry" type="button" aria-current={row.id === activeId ? "true" : undefined} title={row.title} onClick={() => onSelect(row)}>
                   <MessageSquare size={15} aria-hidden="true" /><span>{row.title}</span>
                 </button>
-                <IconButton label={`Rename ${row.title}`} icon={Pencil} disabled={busy} onClick={() => { setEdit(row); setTitleDraft(row.title) }} />
-                <IconButton label={`Delete ${row.title}`} icon={Trash2} disabled={busy} onClick={() => setRemove(row)} />
+                <IconButton label={`Actions for ${row.title}`} icon={Ellipsis} disabled={busy}
+                  popoverTarget={`aw-conversation-actions-${row.id}`} />
+                <div className="aw-conversation-actions" id={`aw-conversation-actions-${row.id}`} popover="auto" role="group"
+                  aria-label={`Actions for ${row.title}`}>
+                  <button type="button" disabled={busy} onClick={(event) => {
+                    event.currentTarget.parentElement.hidePopover()
+                    setEdit(row)
+                    setTitleDraft(row.title)
+                  }}><Pencil size={15} aria-hidden="true" /> Rename</button>
+                  <button type="button" disabled={busy} onClick={(event) => {
+                    event.currentTarget.parentElement.hidePopover()
+                    setRemove(row)
+                  }}><Trash2 size={15} aria-hidden="true" /> Delete</button>
+                </div>
               </div>)}
             </section>
-          )
-        })}
+        ))}
         {list.hasNextPage && <button type="button" className="aw-history-entry" onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>Load older chats</button>}
       </div>
       <Link className="aw-settings" to="/settings"><Settings size={16} /> Settings</Link>
@@ -193,24 +202,16 @@ function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, 
 
   useEffect(() => {
     if (pinned.current) scrollToEnd()
-  }, [messages, immersive])
+  }, [messages, immersive, run?.status, run?.stage, run?.tasks])
 
   useEffect(() => {
-    if (!immersive || !scrollRef.current) return
+    if (!scrollRef.current) return
     const observer = new ResizeObserver(() => {
       if (pinned.current) scrollToEnd()
     })
     observer.observe(scrollRef.current)
     return () => observer.disconnect()
-  }, [immersive])
-
-  async function send(event) {
-    event.preventDefault()
-    const content = draft.trim()
-    if (!content || running || controls.busy || !controls.available || !controls.executionReady) return
-    if (await onSend(content)) setDraft(previous => previous.trim() === content ? "" : previous)
-    pinned.current = true
-  }
+  }, [])
 
   async function copy(content) {
     try {
@@ -220,6 +221,10 @@ function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, 
       setCopyStatus("Could not copy this response. Select and copy the text instead.")
     }
   }
+
+  const processing = running && <ProcessingIndicator run={run} connected={controls.executionReady} demo={demo} />
+  const streamingIndex = running && run.response && messages.at(-1)?.role === "assistant"
+    ? messages.length - 1 : -1
 
   return (
     <div className="aw-chat-body">
@@ -232,14 +237,17 @@ function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, 
           void controls.messages.fetchNextPage()
         }}>Load earlier messages</button>}
         {controls.messages.isError && <button type="button" className="aw-history-entry" onClick={() => controls.messages.refetch()}>Retry loading messages</button>}
-        {conversation && controls.messages.isPending && <p role="status">Loading messages…</p>}
+        {conversation && controls.messages.isPending && <MessageSkeleton />}
         {messages.length ? messages.map((message, index) => (
-          <ChatMessage key={message.id} message={message} tasks={index === messages.length - 1 && !running ? tasks : undefined}
-            onCopy={copy} demo={demo} streaming={running && message.role === "assistant" && index === messages.length - 1 && Boolean(run?.response)}
-            actions={{ ...responseActions(run, message.id, { demo, latest: index === messages.length - 1,
-              ready: controls.executionReady, busy: controls.busy }), onSubmit: onSend, onReview, onRetry }}
-            onSelectEntity={index === messages.length - 1 && message.id === run?.messageId && !running &&
-              !controls.busy && controls.executionReady ? onSend : undefined} />
+          <Fragment key={message.id}>
+            {index === streamingIndex && processing}
+            <ChatMessage message={message} tasks={index === messages.length - 1 && !running ? tasks : undefined}
+              onCopy={copy} demo={demo} streaming={index === streamingIndex}
+              actions={{ ...responseActions(run, message.id, { demo, latest: index === messages.length - 1,
+                ready: controls.executionReady, busy: controls.busy }), onSubmit: onSend, onReview, onRetry }}
+              onSelectEntity={index === messages.length - 1 && message.id === run?.messageId && !running &&
+                !controls.busy && controls.executionReady ? onSend : undefined} />
+          </Fragment>
         )) : (!conversation || controls.messages.isSuccess) && (
           <div className="aw-welcome">
             <span className="aw-welcome-mark"><Sparkles size={24} aria-hidden="true" /></span>
@@ -248,30 +256,17 @@ function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, 
             <div className="aw-prompts">{prompts.map((prompt) => <button type="button" key={prompt} onClick={() => setDraft(prompt)}>{prompt}<ArrowRight size={13} aria-hidden="true" /></button>)}</div>
           </div>
         )}
-        {running && <p className="aw-running" role="status"><span />{
-          demo ? "Demo workflow running" : ({
-            queued: "Workflow queued", running: "Workflow running", waiting: "Waiting for approval",
-            cancelling: "Cancellation requested",
-          })[run.status]
-        }</p>}
+        {streamingIndex === -1 && processing}
         {!demo && running && !run.response && <RichExecutionResults tasks={tasks} />}
         {approvalReview}
       </div>
-      <div className="aw-composer-area">
-        {messages.length > 0 && <IconButton label="Scroll to latest message" icon={ArrowDown} onClick={scrollToEnd} />}
-        <form className="aw-composer" onSubmit={send}>
-          <textarea aria-label="Message the Supervisor" placeholder="Message the Supervisor…" rows={2} maxLength={4000} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) send(event)
-          }} />
-          <div className="aw-composer-actions">
-            <span className="aw-composer-hint">Enter to send <span aria-hidden="true">·</span> Shift+Enter for a new line</span>
-            <span className="aw-composer-spacer" />
-            {running ? <button className="aw-send" type="button" onClick={onStop} disabled={controls.busy || !controls.executionReady || run.status === "cancelling"} aria-label={demo ? "Stop demo execution" : "Cancel workflow"} title={demo ? "Stop demo execution" : "Cancel workflow"}><Square size={15} fill="currentColor" /></button>
-              : <button className="aw-send" type="submit" disabled={!draft.trim() || controls.busy || !controls.available || !controls.executionReady} aria-label="Send message" title="Send message"><ArrowUp size={18} /></button>}
-          </div>
-        </form>
-        <p className="aw-copy-status" role="status">{copyStatus}</p>
-      </div>
+      <ChatComposer draft={draft} onDraftChange={setDraft} onSend={onSend} onAccepted={(content) => {
+        pinned.current = true
+        setDraft(previous => previous.trim() === content ? "" : previous)
+      }} enabled={controls.available && controls.executionReady} busy={controls.busy} running={running}
+        onStop={(demo ? run?.status === "running" : canControlRun(run, "cancel")) ? onStop : undefined}
+        cancelLabel={demo ? "Stop demo execution" : "Cancel workflow"}
+        onLatest={messages.length > 0 ? scrollToEnd : undefined} copyStatus={copyStatus} />
     </div>
   )
 }

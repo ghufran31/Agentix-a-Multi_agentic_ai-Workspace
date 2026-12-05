@@ -1,5 +1,507 @@
 # Development log
 
+## 2026-12-05 — Conversation titles and sidebar
+
+- New live conversations receive a short deterministic title from their first
+  substantive saved user message. Greetings and acknowledgments are skipped.
+  The run submission response updates the sidebar as soon as Django saves it.
+- Manual renames are persisted separately from automatic naming, including a
+  manual rename to “New chat.” Migration `0007` backfills default titles from
+  each conversation's own user transcript. Existing custom titles are preserved.
+  The old schema could not distinguish an intentional legacy “New chat” title
+  from an untouched default.
+- The sidebar groups history by local calendar day and exposes rename and
+  delete through a single three-dot menu. It retains loaded-history search,
+  selection, pagination and collapse behavior.
+- Passed 25 PostgreSQL backend tests and nine focused frontend tests.
+  The production build passed. Chrome verified grouping, menu, simulated
+  rename and both themes. The local migration backfilled 13 titles, and
+  Chrome displayed the saved history after reloading the signed-in Workspace.
+
+## 2026-12-05 — Floating Supervisor Chat composer
+
+- Replaced the standard and Immersive Workspace input with one floating
+  composer. It expands for multiline drafts, caps its height within the
+  viewport and stays in layout flow below the processing card and transcript.
+- Preserved the existing keyboard shortcuts, conversation-scoped drafts,
+  message submission and workflow controls. A synchronous guard blocks
+  overlapping submissions. Cancellation appears for cancellable runs and
+  preserves any unsent draft.
+- Added light and dark styling, an animated focus accent, circular send and
+  cancel controls, compact layouts and reduced-motion styling.
+- Passed 14 focused frontend tests and the production build. Chrome verified
+  light-theme expansion and keyboard submission and a compact dark layout
+  with simulated cancellation and draft retention.
+
+## 2026-12-05 — AI Workspace processing experience
+
+- Added a shared Supervisor Chat processing card for the normal and immersive
+  layouts. It shows an animated orb, an indeterminate progress track, elapsed
+  time from replayable run timestamps and four execution stages.
+- Specialist labels follow observed task starts from the same events used by
+  Agent Activity and the Living AI Office. Planning and execution provide a
+  check-in after 25 seconds. Approval and connection loss pause the animation,
+  and retries start a new elapsed clock. Existing approval and retry actions
+  remain in place.
+- Added conversation-history skeletons, a brief response entrance and reduced
+  motion styling. No new network requests or provider calls.
+- Passed 16 focused frontend tests and the production build. Focused lint
+  completed with the existing Workspace ref warning. Chrome verified the short
+  light state, 41-second dark planning state, compact approval layout and a
+  specialist label using simulated events. No backend workflow ran in Chrome.
+
+## 2026-12-05 — Exhibition Supervisor reliability
+
+- Local PostgreSQL diagnostics separated three failures. Run `1742aecd` ended
+  at the old 4,096-token cap. Run `d227403a` supplied a literal
+  `project_id` and a reference to `resolve_project.projects` in the
+  same overview input. Run `223a3fdc` returned a tool decision with no
+  grounded action after a structured recovery attempt.
+- Restored OpenRouter DeepSeek V4.1 Flash 1017 as the Supervisor primary
+  with low reasoning, an 8,192-token output cap and validated function
+  calling. GPT-OSS 120B handles bounded decision recovery. GLM remains in
+  the OpenRouter routing configuration, Groq remains the independent
+  provider fallback, and Gemini still handles embeddings.
+- Bounded staffing reviews and explicit project-ID comparisons can use
+  deterministic read plans. Complex requests still use the planner.
+  Company-scoped resolution handles each project before dispatch. Redundant
+  reads can drop a conflicting binding backed by a verified project ID,
+  while conflicting IDs and approval-required operations stay subject to
+  strict validation. A non-actionable model reply can use the existing
+  single decision recovery attempt.
+- Passed 52 focused offline tests including PostgreSQL worker and recovery
+  tests, plus one test of the live transport guard. Restarted local Django
+  and the worker. The profile endpoint returned HTTP 401 without credentials.
+
+- The first smoke attempt stalled before its planner ran. An offline
+  reproduction showed that the LangGraph stream waiter occupies the only
+  executor thread when concurrency is one. The graph now reserves at least
+  two internal executor threads while the scheduler continues to enforce one
+  specialist dispatch slot when configured. Eight PostgreSQL staffing and
+  checkpoint regressions passed after the fix, and web and worker restarted.
+- Live smoke passed all five scenarios using one of five allowed model
+  requests. The guard counted requests at the HTTP transport before sending,
+  stopped on quota, and disabled hidden OpenRouter model/provider routing
+  for the smoke. DeepSeek returned a valid decision after 45.27 seconds
+  with 8,400 input and 7,107 output tokens (6,740 reasoning).
+- The staffing workflow finished in 46.58 seconds with project, requirement,
+  team and real XGBoost ranking results. The workload follow-up (0.21 s),
+  project comparison (0.67 s), approval and save (0.76 s), and Python skill
+  search (0.45 s) used zero tokens. The recommendation table held zero rows
+  before approval and two afterward. The disposable databases were cleaned up.
+- Live model fallback was unnecessary in this run. The complex planning
+  latency remains an exhibition constraint. Browser rendering was outside
+  this worker-level smoke test.
+
+## 2026-12-05 — Supervisor primary model switch
+
+- The local Supervisor and both environment templates select OpenRouter
+  `openai/gpt-oss-120b` with low reasoning effort and an 8,192-token output
+  budget. Planning uses `function_calling` and validates `PlannerDecision`.
+- The existing single recovery attempt for truncated or invalid structured
+  output defaults to `deepseek/deepseek-v4.1-flash-1017`. Specialists still
+  default to that DeepSeek model, and RAG still uses `gemini-embedding-2`.
+- Verified effective settings and passed 51 offline tests. Mock HTTP
+  requests confirmed the reasoning effort, output cap, decision tool and
+  fallback model sent to OpenRouter.
+- Restarted the local backend and worker after checking the queue was idle.
+  The Django profile endpoint returned HTTP 401 without credentials and
+  the worker stayed running. Live verification remains pending.
+
+## 2026-12-05 — OpenRouter Supervisor reasoning budget
+
+- The latest failed DeepSeek V4.1 Flash 1017 run exhausted its 4,096-token
+  output budget on reasoning. OpenRouter documents reasoning controls for
+  the exact model and reports a successful low-effort mitigation on the
+  DeepSeek V4.1 Flash family.
+  [OpenRouter research](https://openrouter.ai/blog/tutorials/reduce-token-usage-ai-agents/)
+- `SUPERVISOR_OPENROUTER_REASONING_EFFORT` defaults to `low`.
+  Set it to `high` or leave it blank to omit the setting.
+  `SUPERVISOR_OPENROUTER_MAX_TOKENS` defaults to `8192`.
+  The existing specialist output limit applies to specialist calls.
+- A truncated or invalid structured response can trigger one extra OpenRouter
+  request to `SUPERVISOR_OPENROUTER_DECISION_FALLBACK_MODEL`, which defaults to
+  `openai/gpt-oss-120b`. Leave it blank to disable the attempt. The fallback
+  observes the same workflow budget, schema validation, permissions and
+  approval rules. An already-used model is skipped.
+- All 51 focused offline tests passed. The mocked HTTP transport verified
+  the nested reasoning field, 8,192-token cap, forced decision tool, and
+  single alternate-model request. It also verified that an unauthorized
+  fallback plan and a second invalid decision fail validation.
+
+## 2026-12-05 — Windows frontend startup
+
+- Chrome showed an invalid React hook call in `AuthBootstrap` after local
+  startup. Vite served one React bundle to React DOM and another to Zustand.
+  Vite now resolves the project root and source alias from the same canonical
+  filesystem path, deduplicates React and React DOM, and requires port 5173.
+- Chrome rendered the home page and the existing signed-in dashboard after
+  Vite reloaded its configuration.
+
+## 2026-12-05 — Restore full-context planning for complex workflows
+
+- The latest local OpenRouter decision reached grounding with
+  `finish_reason=tool_calls` and was rejected as `ungrounded_decision`.
+  The request contained 10 capability schemas and no history. The run used
+  4,419 tokens and dispatched no tasks. The rejected response was unavailable,
+  so the logs cannot prove which omitted context affected the decision.
+- After deterministic routing, model-backed planning now starts with the
+  full authorized capability catalog and the Phase 6 history budget.
+  Capability names, input and output fields, and approval flags are
+  available on the first call. Detailed constraints still prioritize relevant
+  operations and their prerequisites. The shortlist-dependent second pass is
+  removed. Provider fallback still handles eligible provider failures.
+- Validation still rejects ungrounded decisions before dispatch.
+  Deterministic reads, ranking reuse, failed-workflow follow-up handling,
+  compact worker payloads, scoped entity reuse and provider telemetry remain
+  available.
+- All 65 focused tests passed on disposable PostgreSQL. The actual worker
+  used the full authorized catalog and previous turn on its first mocked
+  planning call, performed real XGBoost matching, and used zero planner calls
+  for the skill lookup and workload follow-up. Approvals, recovery, Django
+  checks and `git diff --check` passed. No live provider calls were made.
+
+## 2026-12-05 — Phase 7 staffing plan regression
+
+- The local journal recorded an invalid staffing plan at 14,358 tokens
+  across two OpenRouter calls in 70.9 seconds. Its follow-up used 11,422
+  tokens across two calls in 43.2 seconds. Worker diagnostics showed
+  `task_input_conflict_or_unknown` on `database.get_project.project_id`
+  after full-catalog expansion on both turns. The model had supplied both
+  a literal and a reference for the same field, and its response finished
+  with `tool_calls`. The rejected plans were unavailable for inspection
+  beyond those safe diagnostics.
+- The staffing shortlist now includes the authorized project overview,
+  requirements, team and ranking schemas. The single full-catalog expansion
+  retains their constraints. The shortlist includes the verified output
+  producers for project creation and recommendation saving when authorized.
+  Parsing errors and truncated structured output cannot trigger expansion.
+- The planner resolves the project in company scope before removing a
+  redundant project ID binding from an existing-project read. Conflicting
+  targets and write-related bindings receive normal strict validation. Safe
+  planner diagnostics now survive in the workspace event journal.
+- Workload follow-ups compare the last verified ranking without another model
+  call. A failed workflow leaves no result for a dependent follow-up, even
+  when an older ranking is still in the checkpoint.
+- All 74 focused tests passed on disposable PostgreSQL. The actual workspace
+  worker completed scoped project reads and real XGBoost ranking from one
+  mocked planner call. It handled successful and failed workload follow-ups
+  with zero further planner calls. Catalog fallback, malformed output,
+  approval resume, checkpoint recovery, Django checks and `git diff --check`
+  passed. Zero live provider calls were made.
+
+## 2026-12-05 — Phase 7 token and execution efficiency
+
+- Removed repeated Supervisor instructions and kept the schema, grounding,
+  authorization, deadline, approval and dependency rules. Planning sends up to
+  ten relevant schemas plus the remaining authorized names. A valid request for
+  an omitted schema or an unsupported decision can expand once to the full
+  authorized catalog. Low-confidence requests can start with the full catalog.
+  Output token limits and provider routing policy remain in place.
+- Straightforward employee skill search and counts use the existing
+  company-scoped database capability without planning. PostgreSQL uses an
+  EXISTS predicate so multiple matching assignments cannot duplicate employees.
+  Repeated entity references resolve once per plan.
+- Standalone requests omit old chat history. Follow-ups get up to four short
+  messages and six prior result headers. Real checkpoints retain full outputs
+  needed by supported follow-ups. Real worker dispatch carries only referenced
+  fields, while full results stay available in current execution state.
+- OpenRouter planning uses a stable opaque session ID per user, company and
+  conversation for explicitly selected models. Usage telemetry records cache
+  reads and writes when reported. Cache hits depend on the routed model and
+  provider and were verified only with mocked responses.
+  [OpenRouter prompt caching](https://openrouter.ai/blog/tutorials/prompt-caching-sticky-routing/)
+
+| Synthetic benchmark | Before | After |
+| --- | ---: | ---: |
+| Complex planning payload, including decision tool | 28,149 bytes | 11,374 bytes |
+| Estimated complex input tokens, bytes divided by four and rounded up | 7,038 | 2,844 |
+| Median complex planning time, local mocked provider | 25.06 ms | 22.68 ms |
+| Skill search planner calls per request | 1 | 0 |
+| Median skill search planning time, local mocked provider | 21.03 ms | 1.88 ms |
+| Four independent workers sharing one producer, serialized dispatch | 41,881 bytes | 1,785 bytes |
+| Median dispatch preparation and serialization | 0.398 ms | 0.152 ms |
+
+Planning measurements used 30 timed iterations per case after one warm-up
+and a 10 ms simulated provider response. Dispatch measurements used 100 timed
+iterations and a synthetic 10 KB source result. These are local estimates, not
+provider token, cache-hit, or production latency measurements.
+
+The broader regression run passed 153 tests, with one cache telemetry error
+and one database-name-dependent skip. A final eight-test run passed both
+cases and the new planner and SQL regressions on disposable PostgreSQL.
+Django system checks and `git diff --check` passed. Zero live LLM calls.
+
+## 2026-12-05 — Phase 6 final synthesis and staffing corrections
+
+- The workspace adds a final comparison or staffing assessment to the
+  streamed chat response. Project comparisons use returned statuses,
+  priorities, deadlines, and requirement or team counts when available.
+  Cross-source analysis can make one bounded Supervisor call to prioritize
+  existing findings. Its output is restricted to validated indices into
+  those findings, and a failed selection falls back to deterministic text.
+- “Active projects,” “ongoing projects,” and “in-progress projects” use a
+  company-scoped filter that matches stored `active`, `ongoing`,
+  `in_progress`, `in-progress`, or `in progress` case-insensitively.
+  Draft, on-hold, and completed records do not count as active. Other
+  status filters remain exact, case-insensitive matches.
+- Staffing analysis reads availability, workload, and skill coverage from
+  the verified ranking. Contextual follow-ups reuse the checkpoint result.
+  An unrequested employee ranking is omitted only when it is independent
+  and supplies no inputs to another step.
+- All 40 focused tests passed in 36 seconds on disposable PostgreSQL,
+  including mocked synthesis, real scoped status counts, XGBoost checkpoint
+  reuse, parallel workflow dispatch, and retry recovery. Django checks and
+  `git diff --check` passed. Zero live provider requests were made.
+
+## 2026-12-05 — Phase 6 multi-agent workflow reliability
+
+- Persistent planning adds missing DAG edges implied by explicit output
+  references. Plan validation still rejects unknown producers, cycles, and
+  incompatible fields. Entity IDs must come from the corresponding verified
+  output field, so counts cannot be used as record IDs.
+- A workflow can keep multiple company-scoped project targets in the same
+  plan. Matching checks saved deadlines per target. A multi-project request
+  does not set a single active project for later turns.
+- Read-only instructions are enforced before dispatch or approval. Plan
+  validation rejects identical mutations. The scheduler also blocks a second
+  mutation when distinct references resolve to the same approved operation
+  after it has already completed in the workflow.
+- Independent tasks continue to use the existing parallel scheduler. Approval
+  decisions, checkpoint recovery, and the 56-capability registry are preserved.
+- All 114 focused tests passed in 44 seconds against disposable PostgreSQL
+  with checkpoint storage in the same test database. Coverage includes
+  parallel execution, reference ordering, approval and retry recovery,
+  duplicate suppression, and company isolation. Django checks and
+  `git diff --check` passed. No live provider requests were made.
+
+## 2026-12-05 — Human approval cards
+
+- Chat, Immersive Workspace, and Agent Activity share one approval card.
+  The card shows the responsible agent, affected records, proposed changes,
+  and destructive warnings. Gmail reviews preserve recipient, message, and
+  attachment details. The existing review payload is available in a
+  collapsed technical section.
+- Both controls disable during submission, and the existing workspace lock
+  prevents duplicate requests across card instances. The card shows submitted,
+  approved, or rejected states reported by the existing execution flow.
+- All 26 focused frontend tests passed, along with targeted lint and
+  `git diff --check`. Chrome verified light and dark cards, the narrow panel,
+  technical disclosure, pending feedback, and both decisions using synthetic
+  review data. No live execution or provider requests were made.
+
+## 2026-12-05 — Phase 5 Research Agent reliability
+
+- Two saved local failures exposed only `research_failed`. The earlier
+  `invalid_summary` record lacked a finish reason and validation path.
+  The historical root cause remains unknown. Mocked responses reproduced
+  malformed output and OpenRouter truncation.
+- The Supervisor routes straightforward public research without a planner
+  call. Internal record lookups use workspace routing, and compound requests
+  keep the existing workflow planner.
+- Research uses the gateway's validated OpenRouter tool output and allows
+  one shorter synthesis retry using the same evidence for invalid or
+  truncated output. Provider rate limits stop recovery. Search and page
+  budgets are unchanged.
+- Brief requests use the standard evidence budget. Detailed requests can
+  collect two primary pages. Follow-ups reuse cited checkpoint evidence.
+  The existing chat report and replay preserve headings, verified inline
+  citations, and titled links. Model-authored links are removed from prose.
+- Passed 66 focused mocked backend tests on disposable PostgreSQL, 19
+  frontend tests, Django system checks, and `git diff --check`. The
+  frontend coverage check still accounts for all 56 capabilities.
+  Live provider verification remains pending. No live requests were made.
+
+## 2026-12-05 — Phase 4 manual verification corrections
+
+- The local journal recorded `invalid_plan` for named-project matching. The
+  deterministic matcher expected the word “project” before its name and omitted
+  suitability modifiers. It now routes both title positions through the existing
+  company-scoped project resolver before validating the ranking plan.
+- Quantified save requests now use the verified ranking from the checkpoint.
+  A mismatched count prompts for confirmation. The save plan runs only the
+  approval-gated mutation, and journal replay renders its confirmation.
+- Repeat assignments resolve the last successful assignment group and check
+  current company-scoped project membership. An intact group gets an
+  already-assigned confirmation. Missing context or changed membership prompts
+  for clarification before any mutation.
+- All 23 focused disposable PostgreSQL tests and 19 frontend tests passed.
+  The checkpoint regression covers the three manual prompts, alternate
+  wording, reopening, real XGBoost ranking, approvals and duplicate prevention.
+  Django system checks passed. No live provider requests were made.
+
+## 2026-12-05 — Contextual recommendations and assignments (Phase 4)
+
+- Saving recommendations uses the verified ranking from the conversation checkpoint.
+  Assignment can use saved recommendations when the conversation has no prior
+  ranking. Named assignments resolve each employee against the active company.
+- Saving and assigning retain human approval. Repeated requests reuse existing
+  recommendations and skip existing team memberships. Chat shows compact
+  confirmations and keeps detailed results in Agent Activity.
+- Acknowledgements retain the clarification and any selectable records for the
+  first two replies. A third consecutive acknowledgement clears it without
+  dispatching a task. The acknowledgement count survives conversation reopening.
+- All 23 focused tests passed on disposable PostgreSQL, including matching
+  mutations and Supervisor continuation. All 18 focused frontend tests passed.
+  Django system checks passed. No live provider calls were made.
+- Restarted the local Django backend and workspace worker after confirming the
+  queue was idle. The authenticated profile endpoint returned the expected HTTP
+  401 for an anonymous request, and the worker stayed running with no startup errors.
+
+## 2026-12-05 — Department-filtered employee rankings (Phase 3 follow-up)
+
+- Fixed deterministic routing that changed the singular word “department” to
+  “departments” during typo normalization. Department suffix and ID qualifiers
+  now tolerate singular/plural forms without altering department names.
+- The company-scoped entity resolver now auto-selects a unique partial
+  department match; multiple candidates still require the existing explicit
+  selection flow. Other entity types retain their existing selection behavior.
+- Focused mocked regressions passed for the reported ranking request, full and
+  partial department names, department IDs, ambiguous choices and selection
+  resume, company isolation, and existing non-department entity behavior.
+  The focused set passed all 3 tests.
+- Related Supervisor continuation and grounding suites ran 26 tests: 25 passed.
+  The only failure is the previously documented, unrelated repeated-“Okay”
+  project-ID clarification issue. Django checks passed, migration drift check
+  reported no changes, and `git diff --check` passed.
+- Restarted the Django backend and workspace execution worker using the
+  existing local configuration. The admin and frontend returned HTTP 200,
+  Redis returned `PONG`, PostgreSQL accepted connections, and backend and
+  worker processes were present after restart. The startup batch emitted
+  non-interactive input-redirection notices; service health was verified
+  independently.
+- No live or paid inference, schema changes, push, deployment, or Phase 4 work.
+
+## 2026-12-05 — Supervisor rankings and project retrieval (Phase 3)
+
+- General employee rankings now use company-scoped database records and
+  include stable rank, employee name, department, job title, experience,
+  performance score, availability, and current workload. Ranking queries
+  select the department and AI profile relations together, avoiding per-row
+  lookups. Department-name requests resolve through the existing
+  company-scoped entity resolver. Project-specific XGBoost matching is
+  unchanged.
+- Broadened deterministic ranking phrasing and routed detailed project-list
+  requests to the existing `database.list_projects` capability. The existing
+  project summary supplies descriptions, statuses, priorities, and dates
+  within its existing pagination limits. Recognized requests bypass LLM
+  planning.
+- Rich Workspace results render ordered employee lists as a ranked table with
+  all requested columns, including unavailable values. No business schema or
+  migrations changed.
+- Focused backend regressions passed: 28 tests across database capabilities,
+  Supervisor grounding, and the persistent ranking workflow. The new query
+  count regression confirms employee pages use a constant number of queries.
+  The focused frontend suite passed all 9 tests; targeted lint and the
+  production build passed. Existing CSS at-rule and large-chunk warnings
+  remain. Django system checks passed, `makemigrations --check --dry-run`
+  reported no changes, and `git diff --check` passed.
+- Restarted the backend and execution worker using the existing local startup
+  script. Admin and frontend returned HTTP 200; Redis returned `PONG`,
+  PostgreSQL accepted connections, and the required ports were listening.
+  The batch script emitted stdin-redirection notices in its non-interactive
+  launch, so service readiness was verified independently.
+- A broader 39-test run included one unrelated failure:
+  `test_repeated_acknowledgements_end_the_clarification_without_dispatch`
+  retains a pending project-ID clarification after repeated “Okay” replies.
+  An isolated rerun reproduced it; it does not exercise ranking or project
+  listing and was left unchanged.
+- All provider behavior was mocked or bypassed; no paid or live inference,
+  business-schema migration, push, deployment, or Phase 4 work occurred.
+
+## 2026-12-05 — Supervisor intent routing (Phase 2)
+
+- Replaced the narrow capability-help phrase shortcut with provider-free
+  intent routing for general conversation, capability and informational
+  questions, business requests, contextual follow-ups, topic changes, and
+  cancellations. Capability answers are assembled from the caller's visible
+  authorized registry after runtime filtering, without a planning call.
+- Broadened deterministic simple-read phrasing and minor-typo handling while
+  keeping the existing capability routes. Contextual follow-ups retain recent
+  messages; new topics and independent requests do not inherit stale pending
+  drafts. Added intent-aware Supervisor guidance and architecture notes.
+- Preserved authorization, company scoping, grounding, plan validation, and
+  approval checks. Focused mocked regressions passed: 51 tests in 9.235
+  seconds across planner, grounding, approval, and persistent follow-up tests.
+  Django system checks and `git diff --check` passed. No live or paid inference
+  calls were made.
+- No confirmed issues remain in the focused scope. Free-form ambiguous inputs
+  still defer to the planner, and provider behavior was not live-tested.
+
+## 2026-12-05 — Phase 2 manual verification follow-up
+
+- The two latest manual run records ended with `ungrounded_decision`; their
+  persisted planner events contain the error code but no intent classification.
+  The backend and worker processes had started at 02:06, before the Phase 2
+  intent and planner files were updated at 02:24. They were therefore running
+  the pre-Phase-2 route: both prompts fell through to model planning, whose
+  ungrounded direct response was correctly rejected by the existing safeguard.
+- No queued, running, or approval-waiting runs existed before restart. The
+  backend and worker were restarted from the existing local startup script
+  after the Phase 2 files were in place. Their new processes use `.venv-ml`;
+  ports 8000, 5173, 6379, and 5432 are listening, the admin and frontend
+  returned HTTP 200, Redis returned `PONG`, and Django system checks passed.
+- Added a mocked queue-to-worker regression for both exact prompts and a typo
+  greeting. It runs the persistent real-mode Supervisor, checks the
+  checkpointed `capability_question` and `general_conversation` decisions,
+  verifies zero LLM calls and no grounding failure, and confirms each response
+  is completed and persisted. The focused routing, grounding, approval,
+  follow-up, and worker suite passed 52 tests in 10.081 seconds;
+  `git diff --check` passed.
+- The grounding guard, authorization, company scoping, and approval behavior
+  were not weakened. No live or paid inference calls, pushes, or deployments
+  occurred.
+
+## 2026-12-05 — Structured-output failure diagnostics
+
+- Recent Supervisor failures finished with OpenRouter `finish_reason=length`
+  at the configured 1,024-token output cap, then failed to produce a complete
+  decision. The local cap is now 4,096. This confirms truncation for those
+  failures; it does not establish a model-compatibility problem.
+- Planner capability context omitted input bounds. A persisted
+  `project.list_requirements.limit` validation error showed a value above the
+  schema's maximum of 25. The planner context and prompt now expose numeric,
+  length, item, property and pattern constraints. Existing schemas and
+  validation remain unchanged.
+- `ungrounded_decision` is an intentional authorized-action grounding guard,
+  not a parser failure. Its failure stage and reason are now logged while the
+  guard remains intact. Shared model-call logs normalize safe finish reasons;
+  planner and Research diagnostics include sanitized stage, provider/model,
+  and validation details without prompts, raw replies, source contents, or
+  credentials.
+- Research diagnostics also distinguish provider errors, parsing, summary
+  validation, evidence grounding, and source extraction error codes. The
+  original failed research run retained only `invalid_summary`; its raw
+  response, finish reason and validation cause were not recorded. Therefore
+  the exact original Research failure remains unresolved; diagnostics should
+  identify the failure stage on a future run.
+- Focused mocked regressions passed: 75 tests in 5.254 seconds, followed by
+  18 gateway/factory tests in 1.604 seconds, plus a focused Research dispatch
+  diagnostics test. Django system checks passed and the effective local
+  `OPENROUTER_MAX_TOKENS` setting was 4,096. No live inference calls were
+  made.
+
+## 2026-12-05 — OpenRouter generation gateway
+
+- Defaulted both generation roles to OpenRouter with an explicit three-model
+  chain, provider price ceilings and optional independent Groq fallback.
+  Verified the model IDs and advertised capabilities in the public catalog.
+  Gemini embedding configuration and existing vectors were preserved.
+- Added a no-inference catalog and credit check and a separately authorized,
+  capped Phase B smoke command. Reported provider cost and reasoning tokens
+  are captured when present. Optional budgets apply per graph invocation.
+- All 52 focused tests passed on disposable PostgreSQL with mocked providers,
+  including pgvector retrieval, continuation and the approval-to-matching
+  workflow. Compose configuration and diff checks passed. No paid inference
+  was performed.
+- Aligned older test fixtures with deterministic greeting and ranking routes.
+  The project approval fixture now initializes its own checkpoint schema.
+- The full backend run discovered 454 tests on disposable PostgreSQL.
+  It passed 439 and skipped 13 gated by production or dedicated checkpoint
+  settings. Two stale expectations failed and passed their targeted reruns
+  after correction. The reruns still verify actual XGBoost ordering and
+  exactly-once approval writes with a persisted streamed response.
+
 ## 2026-12-04 — Supervisor intent routing
 
 - Pending drafts previously consumed almost any free-text turn, and planner
@@ -1722,3 +2224,25 @@ matcher, and that retries, status changes, retrieval, employee/AI-agent
 assignment, removal, company isolation, and duplicate prevention behaved as
 expected. Workspace event notification warnings occurred, but events remained
 replayable. No live LLM/provider requests, push, or deployment occurred.
+
+## 2026-12-05 — Local Workspace Redis and response recovery
+
+The local Workspace WebSocket failures were caused by Ubuntu WSL stopping after
+the one-shot Redis health check. Redis then became unreachable from the Windows
+Django ASGI process at `127.0.0.1:6379`. The local launcher now starts a
+minimized keepalive process after checking Redis, keeping WSL and its Redis
+service available while the local stack runs.
+
+The reported request was not queued: PostgreSQL showed it had been claimed by
+the worker and ended with `planning_error` / `ungrounded_decision` after the
+planner response. The run did not dispatch specialist tasks. Its terminal
+failure event and safe assistant message were persisted, but the unavailable
+WebSocket prevented the browser from receiving them live. The request's
+recorded usage was 8,907 input and 286 output tokens. No request was retried.
+
+Verification: 18 focused Django workspace-run and WebSocket tests passed with
+the real local Redis channel layer, including replay of a persisted terminal
+response after a missed notification. Seven focused frontend socket/replay
+tests passed. The local launcher recognized the existing services without
+starting duplicates, and Redis remained reachable from Windows. Mocked tests
+made no provider requests; no production database rows were changed.

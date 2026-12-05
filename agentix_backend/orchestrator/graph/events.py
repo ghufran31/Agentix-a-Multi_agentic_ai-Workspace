@@ -33,7 +33,7 @@ def workspace_result(result):
     if result.capability in MATCHING_CAPABILITIES:
         return {
             key: output[key] for key in (
-                'project_id', 'recommendation_ids', 'saved_count', 'recommendations',
+                'project_id', 'recommendation_ids', 'saved_count', 'reused_count', 'recommendations',
                 'recommendation', 'project_member_id', 'recommendation_id',
                 'employee_id', 'ai_agent_id', 'role', 'member_type', 'status',
                 'removed', 'total', 'offset', 'limit',
@@ -150,9 +150,14 @@ def stream_execution(graph, data, config, context, execution_id, publish, *, wor
                     emit('conversation_started', 'running')
                 elif node == 'plan_turn':
                     issues = change['errors']
+                    metadata = change['metadata']
+                    detail = {'metrics': public_metrics(metadata)} if workspace_details else {}
+                    if workspace_details and metadata.get('planner_diagnostic'):
+                        detail['planner_diagnostic'] = metadata['planner_diagnostic']
+                    if workspace_details and metadata.get('project_binding_repaired') is True:
+                        detail['project_binding_repaired'] = True
                     emit('planner_decision', change['decision'].outcome,
-                         error_code=issues[0].code if issues else None,
-                         **({'metrics': public_metrics(change['metadata'])} if workspace_details else {}))
+                         error_code=issues[0].code if issues else None, **detail)
                 elif node == 'validate' and not change['errors']:
                     emit('plan_validated', 'running', task_count=len(change['order']))
                     count_only = (isinstance(data, dict) and len(change['order']) == 1

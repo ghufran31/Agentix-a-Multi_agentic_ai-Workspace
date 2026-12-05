@@ -1,0 +1,147 @@
+.aw-composer-area {
+  container-type: inline-size;
+  flex: none;
+  padding: 8px max(13px, calc((100% - 680px) / 2)) max(12px, env(safe-area-inset-bottom));
+}
+.aw-composer {
+  --composer-accent: #694fe1;
+  --composer-edge: color-mix(in srgb, var(--aw-accent) 18%, var(--aw-border));
+  position: relative;
+  isolation: isolate;
+  padding: 10px 12px 7px;
+  border: 1px solid var(--composer-edge);
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 5% 0%, color-mix(in srgb, var(--aw-accent-fill) 72%, transparent), transparent 56%),
+    var(--aw-surface);
+  box-shadow: 0 14px 30px -19px #3b22606b, 0 3px 9px #35244e10;
+  transition: box-shadow .22s ease, border-color .22s ease;
+}
+.dark .aw-composer { box-shadow: 0 12px 26px -7px #0008, 0 1px 1px #ffffff0d inset; }
+.aw-composer::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  height: 2px;
+  inset: -1px 14% auto;
+  border-radius: 50%;
+  background: linear-gradient(90deg, transparent, var(--aw-accent), #b694fa, transparent);
+  opacity: 0;
+  transform: scaleX(.65);
+  transition: transform .32s ease, opacity .24s ease;
+}
+.aw-composer:focus-within {
+  border-color: color-mix(in srgb, var(--aw-accent) 65%, var(--aw-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aw-accent) 15%, transparent),
+    0 14px 32px -18px color-mix(in srgb, var(--aw-accent) 55%, transparent);
+}
+.aw-composer:focus-within::before { opacity: .9; transform: scaleX(1); }
+.aw-composer-main { display: flex; gap: 10px; align-items: flex-start; }
+.aw-composer-mark {
+  display: grid;
+  flex: 0 0 31px;
+  height: 31px;
+  margin-top: 5px;
+  place-items: center;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--aw-accent) 14%, var(--aw-border));
+  background: var(--aw-accent-fill);
+  color: var(--aw-accent-text);
+}
+.aw-composer-field { flex: 1; position: relative; min-width: 0; overflow: clip; }
+.aw-composer-field > :is(textarea, .aw-composer-measure) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 41px;
+  margin: 0;
+  border: 0;
+  padding: 10px 1px;
+  font: inherit;
+  font-size: max(1rem, 16px);
+  letter-spacing: -.014em;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.aw-composer-measure { position: absolute; inset: 0 0 auto; visibility: hidden; pointer-events: none; }
+.aw-composer-field textarea {
+  display: block;
+  max-height: clamp(68px, 22dvh, 180px);
+  height: 41px;
+  resize: none;
+  overflow-y: auto;
+  background: transparent;
+  color: var(--aw-text);
+  transition: height .18s ease;
+}
+.aw-workspace .aw-composer-field textarea:focus-visible { outline: none; }
+.aw-composer-field textarea::placeholder { color: var(--aw-muted); }
+.aw-composer-submit {
+  display: grid;
+  flex: 0 0 42px;
+  height: 42px;
+  place-items: center;
+  align-self: end;
+  border: 1px solid #ffffff35;
+  border-radius: 50%;
+  background: linear-gradient(155deg, #8268f3, var(--composer-accent) 56%, #5134b7);
+  box-shadow: 0 4px 10px #684ce04b, 0 1px 1px #ffffff38 inset;
+  color: #fff;
+  transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
+}
+.aw-composer-submit[data-action="cancel"] {
+  background: var(--aw-accent-fill);
+  color: var(--aw-accent-text);
+  border-color: var(--composer-edge);
+  box-shadow: none;
+}
+.aw-composer-submit:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 6px 15px #684ce05c; }
+.aw-composer-submit:not(:disabled):active { transform: scale(.94); }
+.aw-composer-submit:disabled {
+  box-shadow: none;
+  background: var(--aw-fill);
+  color: var(--aw-muted);
+  border-color: var(--aw-border);
+  cursor: not-allowed;
+}
+.aw-composer-footer { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.aw-composer-footer:empty { display: none; }
+.aw-composer-hint { color: var(--aw-muted); font-size: .7rem; margin-inline-start: 41px; }
+.aw-composer-hint kbd {
+  font: inherit;
+  font-weight: 650;
+  border: 1px solid var(--aw-border);
+  background: var(--aw-fill);
+  border-radius: 4px;
+  padding: 0 3px;
+  white-space: nowrap;
+}
+.aw-composer-latest {
+  display: grid;
+  flex: 0 0 32px;
+  height: 26px;
+  place-items: center;
+  margin-inline-start: auto;
+  margin-inline-end: 5px;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  color: var(--aw-muted);
+}
+.aw-composer-latest:hover { color: var(--aw-accent-text); background: var(--aw-accent-fill); }
+.aw-copy-status { color: var(--aw-muted); font-size: .73rem; }
+.aw-copy-status:not(:empty) { margin-top: 4px; }
+@container (max-width: 340px) {
+  .aw-composer-hint { display: none; }
+  .aw-composer-footer:not(:has(.aw-composer-latest)) { display: none; }
+}
+@media (max-width: 680px), (pointer: coarse) {
+  .aw-composer-hint { display: none; }
+  .aw-composer-footer:not(:has(.aw-composer-latest)) { display: none; }
+  .aw-composer { border-radius: 20px; }
+  .aw-composer-submit { flex-basis: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aw-composer, .aw-composer::before, .aw-composer-field textarea, .aw-composer-submit { transition: none; }
+  .aw-composer-submit:not(:disabled):is(:hover, :active) { transform: none; }
+}

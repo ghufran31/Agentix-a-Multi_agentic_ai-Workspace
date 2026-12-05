@@ -139,7 +139,7 @@ def _build_execution_graph(registry, limits, planner=None, *, mode=None,
             remember_request=persistent and real,
         )))
         if persistent:
-            graph.add_node('begin_turn', begin_turn)
+            graph.add_node('begin_turn', lambda state: begin_turn(state, compact=real))
             graph.add_edge(START, 'begin_turn')
             graph.add_edge('begin_turn', 'plan_turn')
         else:
@@ -158,12 +158,15 @@ def _build_execution_graph(registry, limits, planner=None, *, mode=None,
         graph.add_node('approval_gate', approval_node(registry))
         graph.add_edge('approval_gate', 'schedule')
         destinations.append('approval_gate')
-    graph.add_conditional_edges('schedule', route_tasks, destinations)
+    graph.add_conditional_edges('schedule', lambda state: route_tasks(state, references_only=real), destinations)
     graph.add_edge('execute', 'schedule')
     graph.add_edge('finish', END)
     steps = 2 * limits.max_tasks + (8 if integrated else 6)
     if persistent:
         steps += 1 + 4 * limits.max_tasks
     return graph.compile(checkpointer=checkpointer).with_config(
-        recursion_limit=steps, max_concurrency=settings.AGENTIX_WORKFLOW_PARALLELISM,
+        recursion_limit=steps,
+        # The scheduler limits specialist dispatch separately. A single
+        # LangGraph executor slot can stall synchronous checkpoint streaming.
+        max_concurrency=max(2, settings.AGENTIX_WORKFLOW_PARALLELISM),
     )

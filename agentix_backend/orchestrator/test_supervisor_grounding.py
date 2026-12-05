@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase
+from langchain_core.messages import AIMessage
 
 from orchestrator.core.agent_registry import specialist_registry
 from orchestrator.core.execution_context import ExecutionContext
@@ -44,6 +45,29 @@ class SupervisorGroundingTests(SimpleTestCase):
                     self.assertNotIn('placeholder', result['final_response'])
                     self.assertNotIn('placeholder', result['messages'][-1].content)
 
+    def test_ungrounded_decision_records_stage_without_model_content(self):
+        self.planner.invoke.return_value = {
+            'parsed': {'outcome': 'direct_response', 'response': 'private response text'},
+            'parsing_error': None,
+            'raw': AIMessage(
+                content='private provider output',
+                response_metadata={
+                    'agentix_provider': 'openrouter',
+                    'model_name': 'deepseek/deepseek-v4.1-flash-1017',
+                    'finish_reason': 'stop',
+                },
+            ),
+        }
+        with self.assertLogs('orchestrator.graph.planner', level='WARNING') as captured:
+            result = self.turn('Explain a workspace operation that needs an authorized action.')
+        diagnostic = result['metadata']['planner_diagnostic']
+        self.assertEqual(result['errors'][0].code, 'ungrounded_decision')
+        self.assertEqual(diagnostic['stage'], 'decision_grounding')
+        self.assertEqual(diagnostic['category'], 'no_grounded_authorized_action')
+        self.assertEqual(diagnostic['response_provider'], 'openrouter')
+        self.assertEqual(diagnostic['finish_reason'], 'stop')
+        self.assertNotIn('private', captured.output[0])
+
     def test_unambiguous_lookup_routes_through_graph_and_uses_adapter_totals(self):
         graph = build_integrated_graph(self.registry, planner=self.planner, mode='real')
         with patch('orchestrator.graph.nodes.dispatch_real', return_value=(
@@ -67,13 +91,60 @@ class SupervisorGroundingTests(SimpleTestCase):
     def test_simple_directory_requests_distinguish_record_types(self):
         for prompt, capability in (
             ('Show all projects.', 'database.list_projects'),
+            ('Show all projects with descriptions, statuses, priorities, and deadlines.',
+             'database.list_projects'),
+            ('Could you list our projects and include each description, status, priority, and due date?',
+             'database.list_projects'),
+            ('Give me a list of projects including descriptions and deadlines.',
+             'database.list_projects'),
             ('List departments.', 'database.list_departments'),
             ('Show me our skills.', 'database.list_skills'),
+            ('Could you show me our departmens?', 'database.list_departments'),
+            ('What departments do we have?', 'database.list_departments'),
             ('List AI agents.', 'database.list_ai_agents'),
             ('Count employee skill assignments.', 'database.list_employee_skills'),
         ):
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.turn(prompt)['plan'].tasks[0].capability, capability)
+        self.planner.invoke.assert_not_called()
+
+    def test_topic_change_clears_pending_draft_before_routing_new_read(self):
+        node = planning_node(
+            self.registry, PlanLimits(), self.planner, allow_approvals=True,
+            capability_filter=real_capabilities, remember_request=True,
+        )
+        pending = {
+            'request': 'Create a project',
+            'field': 'name',
+            'question': 'What project name should I use?',
+            'attempts': 1,
+        }
+        result = node(
+            {'request': 'By the way, could you show me our departments?', 'pending_request': pending},
+            SimpleNamespace(context=self.context),
+        )
+        self.assertEqual(result['metadata']['intent'], 'topic_change')
+        self.assertEqual(result['decision'].outcome, 'plan')
+        self.assertEqual(result['plan'].tasks[0].capability, 'database.list_departments')
+        self.assertIsNone(result['pending_request'])
+        self.planner.invoke.assert_not_called()
+
+    def test_capability_question_clears_pending_draft_without_planning(self):
+        node = planning_node(
+            self.registry, PlanLimits(), self.planner, allow_approvals=True,
+            capability_filter=real_capabilities, remember_request=True,
+        )
+        pending = {'request': 'Create a project', 'field': 'name'}
+        result = node(
+            {
+                'request': 'What can you do for my company?',
+                'pending_request': pending,
+            },
+            SimpleNamespace(context=self.context),
+        )
+        self.assertEqual(result['metadata']['intent'], 'capability_question')
+        self.assertEqual(result['decision'].outcome, 'direct_response')
+        self.assertIsNone(result['pending_request'])
         self.planner.invoke.assert_not_called()
 
     def test_greeting_prefix_does_not_swallow_a_read_or_multi_task_request(self):
@@ -90,16 +161,59 @@ class SupervisorGroundingTests(SimpleTestCase):
         self.assertEqual(len(result['plan'].tasks), 2)
         self.planner.invoke.assert_called_once()
 
-    def test_general_ranking_rejects_model_selected_project_matching(self):
+    def test_general_ranking_uses_recorded_metrics_instead_of_model_project_matching(self):
         self.node = planning_node(self.registry, PlanLimits(), self.planner, allow_approvals=True,
                                   capability_filter=real_capabilities, remember_request=True)
         self.planner.invoke.return_value = {'parsed': {'outcome': 'plan', 'response': 'Ready', 'plan': {
             'goal': 'Rank employees', 'tasks': [{'task_id': 'rank', 'capability': 'matching.rank',
                                                 'description': 'Rank employees', 'inputs': {'project_id': 4}}],
         }}}
-        result = self.turn('Find the highest performing employees in engineering.', project_id=4)
-        self.assertIsNone(result['plan'])
-        self.assertEqual(result['errors'][0].code, 'ranking_scope_mismatch')
+        for prompt, order_by in (
+            ('Find the highest performing employees.', 'performance_score'),
+            ('Who are our top-performing employees?', 'performance_score'),
+            ('List staff ranked by experience years.', 'experience_years'),
+        ):
+            with self.subTest(prompt=prompt):
+                result = self.turn(prompt, project_id=4)
+                self.assertEqual(result['plan'].tasks[0].capability, 'database.list_employees')
+                self.assertEqual(result['plan'].tasks[0].inputs['order_by'], order_by)
+        self.planner.invoke.assert_not_called()
+        rejected = self.turn(
+            'Rank the highest performing employees for the engineering group.',
+            project_id=4,
+        )
+        self.assertIsNone(rejected['plan'])
+        self.assertEqual(rejected['errors'][0].code, 'ranking_scope_mismatch')
+        self.planner.invoke.assert_called_once()
+
+    def test_public_research_verbs_route_without_a_planning_call(self):
+        self.node = planning_node(self.registry, PlanLimits(), self.planner, allow_approvals=True,
+                                  capability_filter=real_capabilities, remember_request=True)
+        for request in (
+            'Research Python release changes.',
+            'Search for authoritative Python documentation.',
+            'Find information about Python type hints.',
+            'Look up the current Python release.',
+            'Explore public Python packaging practices.',
+        ):
+            with self.subTest(request=request):
+                result = self.turn(request)
+                self.assertEqual(result['plan'].tasks[0].capability, 'research.search')
+                self.assertEqual(result['plan'].tasks[0].inputs['question'], request)
+        self.planner.invoke.assert_not_called()
+
+    def test_research_router_leaves_internal_records_and_parallel_goals_to_workspace_routing(self):
+        from orchestrator.graph.research_followups import research_lookup
+
+        for request in (
+            'Look up employee Noor.',
+            'Search our Engineering department.',
+            'Find information about our customer portal project.',
+            'Research and plan independently',
+            'Research Python. Independently prepare a project specification.',
+        ):
+            with self.subTest(request=request):
+                self.assertIsNone(research_lookup(request, request, {'research.search': True}))
 
     def test_explicit_research_followup_is_not_consumed_as_an_entity_reply(self):
         self.node = planning_node(self.registry, PlanLimits(), self.planner, allow_approvals=True,

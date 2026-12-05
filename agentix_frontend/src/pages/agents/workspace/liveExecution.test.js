@@ -35,13 +35,14 @@ test("replay reconstructs parallel work, results, approvals and the persisted re
     event("agent_result", { task_id: "lookup", result: { project_id: 42 }, tools: ["get_project"] }),
     event("agent_completed", { task_id: "plan" }),
     event("approval_requested", { task_id: "save", approval_id: "review", summary: "Review",
-      review: { project_name: "Synthetic" } }),
+      capability: "database.create_project", review: { project_name: "Synthetic" } }),
   ].reduce(applyLiveEvent, run)
   assert.equal(run.tasks[1].result.project_id, 42)
   assert.equal(run.tasks[1].tools[0].name, "get_project")
   assert.equal(run.tasks[1].tools[0].status, "completed")
   assert.equal(run.approval.status, "pending")
   assert.equal(run.approval.details.project_name, "Synthetic")
+  assert.equal(run.approval.capability, "database.create_project")
   assert.equal(officeAgentStatus(run, "database"), "waiting_approval")
   assert.equal(isLiveActive(run), true)
   run = [

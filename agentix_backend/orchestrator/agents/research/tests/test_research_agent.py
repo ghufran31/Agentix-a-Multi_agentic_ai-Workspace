@@ -6,12 +6,48 @@ from django.test import SimpleTestCase
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from orchestrator.agents.research.agent import build_research_agent, execute_research
+from orchestrator.core.llm_factory import LLMProviderError
 from orchestrator.tools.research.search_tools import search_web
 from orchestrator.tools.research.source_tools import research_markdown
 from orchestrator.tools.research.webpage_tools import PageText, public_destination, read_webpage
 
 
 class ResearchTests(SimpleTestCase):
+    @patch('orchestrator.agents.research.agent.build_research_summary_model')
+    def test_synthesis_rate_limit_stops_without_recovery(self, synthesis):
+        synthesis.return_value.invoke.side_effect = LLMProviderError(429)
+        result = execute_research('Summarize the findings.', prior_sources=[
+            {'url': 'https://example.org/', 'title': 'Guide', 'provider': 'webpage', 'excerpt': 'Evidence.'},
+        ])
+        self.assertEqual(result.errors, ['rate_limited'])
+        self.assertEqual(result.provider_status, 429)
+        synthesis.return_value.invoke.assert_called_once()
+
+    @patch('orchestrator.agents.research.agent.build_research_agent')
+    @patch('orchestrator.agents.research.agent.build_research_summary_model')
+    def test_truncated_openrouter_summary_retries_once_using_the_same_sources(self, synthesis, collection):
+        url = 'https://example.org/guide'
+        source = dict(url=url, title='Guide', provider='webpage', excerpt='Verified evidence.')
+        report = {'answer': 'Overview', 'findings': [
+            {'heading': 'A finding', 'claim': 'Verified evidence.', 'urls': [url]},
+        ]}
+        synthesis.return_value.invoke.side_effect = [
+            {'raw': AIMessage(content='', response_metadata={
+                'agentix_provider': 'openrouter', 'finish_reason': 'length',
+            }), 'parsed': report, 'parsing_error': None},
+            {'raw': AIMessage(content=''), 'parsed': report, 'parsing_error': None},
+        ]
+        with self.assertLogs('orchestrator.agents.research.agent', level='WARNING') as captured:
+            result = execute_research('Explore the topic in detail.', prior_sources=[source])
+        self.assertEqual(result.status, 'ok')
+        self.assertEqual(result.model_responses, 2)
+        self.assertEqual(synthesis.return_value.invoke.call_count, 2)
+        first, second = synthesis.return_value.invoke.call_args_list
+        self.assertEqual(first.args[0][-1].content, second.args[0][-1].content)
+        self.assertIn('at most two findings', second.args[0][0].content)
+        self.assertIn('truncated_summary', captured.output[0])
+        collection.assert_not_called()
+
     @patch('orchestrator.agents.research.agent.build_research_agent')
     @patch('orchestrator.agents.research.agent.build_research_summary_model')
     def test_followup_reuses_sources_and_formats_only_validated_citations(self, synthesis, collection):
@@ -19,7 +55,8 @@ class ResearchTests(SimpleTestCase):
         synthesis.return_value.invoke.return_value = {'parsed': {
             'answer': 'Do not display [fake](https://invalid.example).',
             'findings': [{'heading': 'Observed tradeoff',
-                          'claim': 'A longer comparison. [fake](https://invalid.example)', 'urls': [url]}],
+                          'claim': 'A longer comparison. [fake](https://invalid.example) https://other.invalid',
+                          'urls': [url]}],
             'limitations': ['Only one source was available.'],
         }}
         result = execute_research('Using the same sources, compare the tradeoffs.',
@@ -35,6 +72,8 @@ class ResearchTests(SimpleTestCase):
         self.assertIn(f'[Official guide]({url})', markdown)
         self.assertIn('### Limitations', markdown)
         self.assertNotIn('[fake](', markdown)
+        self.assertNotIn('invalid.example', markdown)
+        self.assertNotIn('other.invalid', markdown)
 
     @patch('orchestrator.agents.research.agent.build_research_summary_model')
     @patch('orchestrator.agents.research.agent.build_research_agent')
@@ -124,6 +163,68 @@ class ResearchTests(SimpleTestCase):
             result = execute_research('Find sources', agent=agent)
             self.assertEqual(result.errors, [code])
             self.assertEqual(result.sources, [])
+
+    def test_summary_validation_logs_safe_stage_fields_and_finish_reason(self):
+        source = dict(url='https://example.org/', title='Official', excerpt='Evidence',
+                      provider='webpage')
+        raw = AIMessage(
+            content='private raw response',
+            usage_metadata={'input_tokens': 7, 'output_tokens': 9, 'total_tokens': 16},
+            response_metadata={
+                'agentix_provider': 'openrouter',
+                'model_name': 'openrouter/routed-model',
+                'finish_reason': 'length',
+            },
+        )
+        with (
+            patch('orchestrator.agents.research.agent.build_research_summary_model') as synthesis,
+            self.assertLogs('orchestrator.agents.research.agent', level='WARNING') as captured,
+        ):
+            synthesis.return_value.invoke.return_value = {
+                'raw': raw,
+                'parsed': {
+                    'answer': 'private answer',
+                    'findings': [{'claim': '', 'urls': ['https://example.org/']}],
+                },
+                'parsing_error': None,
+            }
+            result = execute_research(
+                'private question', prior_sources=[source],
+            )
+        self.assertEqual(result.errors, ['invalid_summary'])
+        diagnostic = json.loads(captured.records[0].getMessage().partition(': ')[2])
+        self.assertEqual(diagnostic['stage'], 'summary_validation')
+        self.assertEqual(diagnostic['category'], 'pydantic_validation')
+        self.assertEqual(diagnostic['provider'], 'openrouter')
+        self.assertEqual(diagnostic['model'], 'openrouter/routed-model')
+        self.assertEqual(diagnostic['finish_reason'], 'length')
+        self.assertEqual(diagnostic['validation_errors'], [{
+            'loc': ['findings', 0, 'claim'], 'type': 'string_too_short',
+        }])
+        self.assertEqual(diagnostic['total_tokens'], 16)
+        self.assertNotIn('private', captured.output[0])
+
+    def test_summary_parser_failure_logs_category_without_provider_content(self):
+        source = dict(url='https://example.org/', title='Official', excerpt='Evidence',
+                      provider='webpage')
+        raw = AIMessage(content='private model output', response_metadata={
+            'finish_reason': 'tool_calls',
+            'model_name': 'openrouter/routed-model',
+        })
+        with (
+            patch('orchestrator.agents.research.agent.build_research_summary_model') as synthesis,
+            self.assertLogs('orchestrator.agents.research.agent', level='WARNING') as captured,
+        ):
+            synthesis.return_value.invoke.return_value = {
+                'raw': raw, 'parsed': None, 'parsing_error': ValueError('private parser payload'),
+            }
+            result = execute_research('question', prior_sources=[source])
+        diagnostic = json.loads(captured.records[0].getMessage().partition(': ')[2])
+        self.assertEqual(result.errors, ['invalid_summary'])
+        self.assertEqual(diagnostic['stage'], 'structured_parse')
+        self.assertEqual(diagnostic['category'], 'parser_error')
+        self.assertEqual(diagnostic['finish_reason'], 'tool_calls')
+        self.assertNotIn('private', captured.output[0])
     @patch('orchestrator.agents.research.agent.build_research_agent')
     def test_failed_search_stops_before_next_model_turn(self, build):
         question = HumanMessage(content='Find sources')

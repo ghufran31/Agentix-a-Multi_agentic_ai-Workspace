@@ -191,7 +191,7 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
 
 
 # Email
@@ -256,18 +256,37 @@ LOGGING = {
 }
 
 OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '')
-OPENROUTER_MODEL_NAME = os.environ.get('OPENROUTER_MODEL_NAME', '')
+OPENROUTER_BASE_URL = os.environ.get('OPENROUTER_BASE_URL') or 'https://openrouter.ai/api/v1'
+OPENROUTER_MODEL_NAME = (os.environ.get('OPENROUTER_MODEL') or os.environ.get('OPENROUTER_MODEL_NAME')
+                         or 'deepseek/deepseek-v4.1-flash-1017')
+OPENROUTER_FALLBACK_MODELS = tuple(filter(None, (
+    value.strip() for value in os.environ.get(
+        'OPENROUTER_FALLBACK_MODELS', 'z-ai/glm-5.3-flash,openai/gpt-oss-120b',
+    ).split(',')
+)))
+OPENROUTER_MAX_PRICE = _llm_json_setting('OPENROUTER_MAX_PRICE')
+OPENROUTER_SORT = os.environ.get('OPENROUTER_SORT', 'price')
+OPENROUTER_REASONING_EFFORT = os.environ.get('OPENROUTER_REASONING_EFFORT', 'low')
+OPENROUTER_HEALTH_TTL = int(os.environ.get('OPENROUTER_HEALTH_TTL', '900'))
+OPENROUTER_GROQ_FALLBACK = _env_flag('OPENROUTER_GROQ_FALLBACK', 'true')
+OPENROUTER_WORKFLOW_TOKEN_LIMIT = int(os.environ.get('OPENROUTER_WORKFLOW_TOKEN_LIMIT', '0'))
+OPENROUTER_WORKFLOW_ESTIMATED_USD = os.environ.get('OPENROUTER_WORKFLOW_ESTIMATED_USD', '0')
 OPENROUTER_TIMEOUT_MS = int(os.environ.get('OPENROUTER_TIMEOUT_MS', '30000'))
-OPENROUTER_MAX_TOKENS = int(os.environ.get('OPENROUTER_MAX_TOKENS', '1024'))
+OPENROUTER_MAX_TOKENS = int(os.environ.get('OPENROUTER_MAX_TOKENS', '4096'))
+SUPERVISOR_OPENROUTER_MAX_TOKENS = int(os.environ.get('SUPERVISOR_OPENROUTER_MAX_TOKENS', '8192'))
+SUPERVISOR_OPENROUTER_REASONING_EFFORT = os.environ.get('SUPERVISOR_OPENROUTER_REASONING_EFFORT', 'low').strip().lower()
+SUPERVISOR_OPENROUTER_DECISION_FALLBACK_MODEL = os.environ.get(
+    'SUPERVISOR_OPENROUTER_DECISION_FALLBACK_MODEL', 'openai/gpt-oss-120b',
+).strip()
 GOOGLE_API_KEY = os.environ.get('GOOGLE_API_KEY', '')
 GEMINI_MODEL_NAME = os.environ.get('GEMINI_MODEL_NAME', 'gemini-2.5-flash')
 GEMINI_REQUEST_TIMEOUT = float(os.environ.get('GEMINI_REQUEST_TIMEOUT', '30'))
 GEMINI_FREE_TIER_CONFIRMED = _env_flag('GEMINI_FREE_TIER_CONFIRMED')
 GROQ_FREE_TIER_CONFIRMED = _env_flag('GROQ_FREE_TIER_CONFIRMED')
 
-SPECIALIST_LLM_PROVIDER = os.environ.get('SPECIALIST_LLM_PROVIDER', 'groq')
+SPECIALIST_LLM_PROVIDER = os.environ.get('SPECIALIST_LLM_PROVIDER', 'openrouter')
 SPECIALIST_LLM_MODEL = os.environ.get('SPECIALIST_LLM_MODEL', '')
-SUPERVISOR_LLM_PROVIDER = os.environ.get('SUPERVISOR_LLM_PROVIDER', 'groq')
+SUPERVISOR_LLM_PROVIDER = os.environ.get('SUPERVISOR_LLM_PROVIDER', 'openrouter')
 SUPERVISOR_LLM_MODEL = os.environ.get('SUPERVISOR_LLM_MODEL', '')
 SUPERVISOR_FALLBACK_ENABLED = _env_flag('SUPERVISOR_FALLBACK_ENABLED')
 SUPERVISOR_FALLBACK_PROVIDERS = (

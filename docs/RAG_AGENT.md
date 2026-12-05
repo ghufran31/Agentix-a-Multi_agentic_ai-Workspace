@@ -1,7 +1,7 @@
 # Document RAG Agent
 
 The read-only `rag.answer` Supervisor capability searches indexed company
-documents and asks Groq for a structured answer. It accepts a question and
+documents and asks the configured specialist model for a structured answer. It accepts a question and
 an optional retrieval limit (1–6, default 4). Server-owned
 `documents.read` permission and active company membership determine scope.
 Each citation identifies a document, chunk position, optional PDF page and
@@ -18,9 +18,9 @@ Compose database enables it during initialization. Run
 
 Reuse the existing `GOOGLE_API_KEY` for embeddings. Django applies the
 defaults below when overrides are absent or blank. Set an override only
-when you need to change a default. The existing `GROQ_API_KEY` and Groq
-model configuration are used for answer generation. Gemini receives
-extracted text. Groq receives the selected chunks and the question.
+when you need to change a default. Gemini receives extracted text. The
+[generation gateway](llm_implementation/02_OPENROUTER.md) sends the selected
+chunks and question to the configured specialist model.
 Use synthetic documents for provider testing and follow your data policy
 before sending company material to either provider.
 

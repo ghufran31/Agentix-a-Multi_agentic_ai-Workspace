@@ -49,7 +49,7 @@ export function applyEvent(run, event) {
   if (!fields || fields.some((key) => event[key] == null) || !Number.isFinite(Date.parse(event.at))) {
     throw new TypeError("Invalid workspace event")
   }
-  if (event.type === "run_started") return { ...initialRun, status: "running" }
+  if (event.type === "run_started") return { ...initialRun, status: "running", startedAt: event.at }
   if (run.status !== "running") return run
   if (event.type === "plan_created") {
     if (!validPlan(event.tasks)) throw new TypeError("Invalid workspace plan")

@@ -1,0 +1,71 @@
+.aw-history {
+  background: linear-gradient(165deg, var(--aw-surface), color-mix(in srgb, var(--aw-surface) 86%, var(--aw-bg)));
+}
+.aw-history-top { min-height: 36px; padding-inline-start: 5px; letter-spacing: -.012em; }
+.aw-history > .aw-new {
+  border: 1px solid color-mix(in srgb, var(--aw-accent) 13%, var(--aw-border));
+  border-radius: 12px;
+  padding-inline: 10px;
+  min-height: 39px;
+}
+.aw-history-list section + section { margin-top: 12px; }
+.aw-history-list h2 { padding-inline-start: 6px; font-size: .7rem; }
+.aw-history :is(.aw-icon, .aw-history-entry),
+.aw-history-search input,
+.aw-conversation-actions button {
+  border: 0;
+  background: transparent;
+}
+.aw-history-row {
+  position: relative;
+  margin-block: 2px;
+  padding-inline-end: 3px;
+  border-radius: 10px;
+  transition: background-color .16s ease, box-shadow .16s ease;
+}
+.aw-history-row:hover { background: var(--aw-fill); }
+.aw-history-row[data-selected] {
+  background: var(--aw-accent-fill);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--aw-accent) 17%, transparent) inset;
+}
+.aw-history-row > .aw-history-entry:is(:hover, [aria-current]) { background: transparent; }
+.aw-history .aw-history-entry { color: var(--aw-text); }
+.aw-history .aw-history-entry:is(:hover, [aria-current]) { color: var(--aw-accent-text); }
+.aw-history-row[data-selected] > .aw-history-entry svg { color: var(--aw-accent-text); }
+.aw-history-row > .aw-icon { flex: 0 0 28px; width: 28px; height: 30px; }
+.aw-history-row > .aw-icon svg { width: 17px; }
+.aw-conversation-actions {
+  position: fixed;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block;
+  inset: auto;
+  margin: 5px 0;
+  width: 148px;
+  padding: 5px;
+  border: 1px solid var(--aw-border);
+  border-radius: 13px;
+  background: var(--aw-surface);
+  color: var(--aw-text);
+  box-shadow: var(--aw-shadow), 0 9px 23px #0002;
+}
+.aw-conversation-actions button {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: .81rem;
+  text-align: left;
+}
+.aw-conversation-actions button:is(:hover, :focus-visible) { background: var(--aw-hover); }
+.aw-conversation-actions button:last-child { color: #aa2e51; }
+.dark .aw-conversation-actions button:last-child { color: #ffa7bd; }
+.aw-conversation-actions button:disabled { opacity: .5; }
+@supports not (position-area: block-end span-inline-start) {
+  .aw-conversation-actions { inset: 0; margin: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aw-history-row { transition: none; }
+}

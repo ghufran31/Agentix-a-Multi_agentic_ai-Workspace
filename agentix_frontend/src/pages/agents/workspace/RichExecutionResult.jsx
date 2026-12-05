@@ -1,4 +1,4 @@
-import { entityChoiceCommand, matchingScoreText, responseView, readable, safeSourceUrl, scalarFields } from "./richResults.js"
+import { conciseMutationTasks, entityChoiceCommand, matchingScoreText, responseView, readable, safeSourceUrl, scalarFields } from "./richResults.js"
 import { WorkspaceMarkdown } from "./WorkspaceMarkdown"
 
 function valueText(value) {
@@ -14,7 +14,9 @@ function Facts({ fields = [] }) {
 
 function ResultTable({ view }) {
   if (!view.rows.length) return <p>No records returned.</p>
-  const columns = view.keys.filter(key => view.rows.some(row => row[key] != null))
+  const columns = view.preserveColumns
+    ? view.keys
+    : view.keys.filter(key => view.rows.some(row => row[key] != null))
   const countKey = view.kind === "department" ? "employee_count" : view.kind === "skill" ? "assignment_count" : null
   const max = countKey ? Math.max(1, ...view.rows.map(row => Number(row[countKey]) || 0)) : 1
   return <>
@@ -71,6 +73,7 @@ function Evidence({ view }) {
 
 function ResultBody({ view, onSelectEntity }) {
   if (view.status !== "completed") return <p>{view.text || readable(view.status ?? "unavailable")}</p>
+  if (view.kind === "mutationConfirmation") return <p>{view.text}</p>
   if (view.kind === "entityChoices") return <ul className="aw-result-list">{view.rows.map(row =>
     <li key={row.id}>
       <strong>{row.label} · #{row.id}</strong>
@@ -82,6 +85,7 @@ function ResultBody({ view, onSelectEntity }) {
   )}</ul>
   if (view.kind === "count") return <Facts fields={[[ "total", view.total ]]} />
   if (view.kind === "evidence") return <Evidence view={view} />
+  if (view.kind === "employeeRanking") return <ResultTable view={view} />
   if (view.kind === "ranking") return <Rankings rows={view.rows} total={view.total} />
   if (view.kind === "specification" && view.specification) {
     const spec = view.specification
@@ -103,7 +107,7 @@ function ResultBody({ view, onSelectEntity }) {
 }
 
 export function RichExecutionResults({ tasks = [], onSelectEntity }) {
-  const results = tasks.filter(task => ["completed", "failed", "blocked", "cancelled"].includes(task.status))
+  const results = conciseMutationTasks(tasks)
   if (!results.length) return null
   return <div className="aw-rich-results" aria-label="Execution results">{results.map(task => {
     const view = responseView(task)

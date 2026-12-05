@@ -25,6 +25,36 @@ LOOKUP = re.compile(r'(?:please\s+)?(?:find|show(?: me)?|look up|get)\s+(?:the\s
                     re.I)
 
 
+_PROJECT_REFERENCE = re.compile(
+    r'\b(?P<noun>projects?)(?:\s+(?P<label>ids?)\b\s*[:=#]?\s*|\s*#\s*|\s+)'
+    r'(?P<number>[+-]?[0-9]+)(?![\w-]|[.,][0-9])',
+    re.IGNORECASE,
+)
+_ADDITIONAL_PROJECT_REFERENCE = re.compile(
+    r'\s*(?:,|/|\bor\b|\band\b)\s*#?\s*([+-]?[0-9]+)(?![\w-]|[.,][0-9])'
+    r'(?=\s*(?:[,/!.?;)]|\b(?:and|or|please)\b|$))',
+    re.IGNORECASE,
+)
+MAX_PROJECT_ID = 2**63 - 1
+
+
+def mentioned_project_ids(request, *, allow_plural=False):
+    """Read explicit project identifiers from the current user turn only."""
+    values = []
+    for match in _PROJECT_REFERENCE.finditer(request):
+        if not allow_plural and any((match.group(name) or '').lower().endswith('s') for name in ('noun', 'label')):
+            return {None}
+        values.append(match.group('number'))
+        end = match.end()
+        while (additional := _ADDITIONAL_PROJECT_REFERENCE.match(request, end)) is not None:
+            values.append(additional.group(1))
+            end = additional.end()
+    return {
+        int(value) if len(value) <= 20 else None
+        for value in values
+    }
+
+
 class EntityClarification(Exception):
     """Stop plan validation until the user identifies a record."""
 
@@ -89,6 +119,8 @@ def resolve_entity(field, reference, context):
             if score >= .62:
                 scored.append((score, row))
         candidates = [row for _, row in sorted(scored, key=lambda pair: (-pair[0], pair[1]['id']))[:MAX_CHOICES]]
+    if field == 'department_id' and len(candidates) == 1:
+        return candidates[0], []
     return None, [{'id': row['id'], 'label': row[fields[0]],
                    'detail': ' · '.join(str(row[key]) for key in details if row[key])}
                   for row in candidates]
@@ -97,6 +129,7 @@ def resolve_entity(field, reference, context):
 def resolve_plan_entities(plan, visible, context):
     tasks = []
     projects = {}
+    resolved = {}
     for task in plan.tasks:
         inputs = dict(task.inputs)
         if task.capability in visible:
@@ -104,7 +137,10 @@ def resolve_plan_entities(plan, visible, context):
             for field, value in task.inputs.items():
                 if field not in ENTITIES or field not in fields or not isinstance(value, str):
                     continue
-                row, choices = resolve_entity(field, value, context)
+                key = (field, value)
+                if key not in resolved:
+                    resolved[key] = resolve_entity(field, value, context)
+                row, choices = resolved[key]
                 if row is None:
                     inputs.pop(field)
                     draft = task.model_copy(update={'inputs': inputs})

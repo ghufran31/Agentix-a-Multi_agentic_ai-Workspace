@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from decimal import Decimal
 from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
@@ -71,8 +72,7 @@ class SupervisorContinuationTests(TransactionTestCase):
             changed = service.turn(thread, *caller, 'Research cloud deployment options.')
             self.assertIsNone(changed['pending_request'])
             self.assertEqual(changed['decision'].outcome, 'unsupported')
-            self.planner.invoke.assert_called_once()
-            self.assertNotIn(question, self.planner.invoke.call_args.args[0][-1].content)
+            self.planner.invoke.assert_not_called()
             service.turn(thread, *caller, question)
             cancelled = service.turn(thread, *caller, 'Please cancel that request.')
             self.assertIsNone(cancelled['pending_request'])
@@ -83,16 +83,44 @@ class SupervisorContinuationTests(TransactionTestCase):
             service = self.service(store)
             caller = (self.user, self.company.pk)
             thread = service.create_thread(*caller)
-            service.turn(thread, *caller, 'Find employees for my project.')
-            for _ in range(3):
+            requested = service.turn(thread, *caller, 'Find employees for my project.')
+            pending = requested['pending_request']
+            self.assertIsNotNone(pending)
+            for acknowledgement in (1, 2):
                 state = service.turn(thread, *caller, 'Okay.')
                 self.assertIsNone(state['plan'])
+                self.assertEqual(state['pending_request']['acknowledgements'], acknowledgement)
+                self.assertEqual(state['pending_request']['question'], pending['question'])
+            state = service.turn(thread, *caller, 'Okay.')
+            self.assertIsNone(state['plan'])
             self.assertIsNone(state['pending_request'])
             self.assertEqual(state['decision'].outcome, 'direct_response')
             self.planner.invoke.assert_not_called()
 
+    def test_repeated_acknowledgements_also_clear_ambiguous_entity_choices(self):
+        department = Department.objects.create(company=self.company, name='Ambiguous')
+        for index, last in enumerate(('Saleh', 'Ahmed')):
+            Employee.objects.create(department=department, employee_code=f'ACK-{index}',
+                                    first_name='Noor', last_name=last)
+        caller = (self.user, self.company.pk)
+        with open_postgres_checkpoints(setup=True) as store:
+            service = self.service(store)
+            thread = service.create_thread(*caller)
+            first = service.turn(thread, *caller, 'Find employee Noor.')
+            token = first['pending_request']['entity_choices']['token']
+            for _ in range(2):
+                state = service.turn(thread, *caller, 'Okay.')
+                self.assertEqual(state['pending_request']['entity_choices']['token'], token)
+                self.assertIsNone(state['plan'])
+        with open_postgres_checkpoints() as store:
+            state = self.service(store).turn(thread, *caller, 'Okay.')
+        self.assertIsNone(state['pending_request'])
+        self.assertIsNone(state['plan'])
+        self.planner.invoke.assert_not_called()
+
     def test_general_ranking_uses_recorded_metrics_in_active_company(self):
-        dept = Department.objects.create(company=self.company, name='Ranking')
+        dept = Department.objects.create(company=self.company, name='Backend Engineering')
+        ambiguous_dept = Department.objects.create(company=self.company, name='Platform Engineering')
         other_owner = get_user_model().objects.create_user(username='outside-ranking-owner')
         other = Company.objects.create(name='Outside ranking', created_by_user=other_owner)
         other_dept = Department.objects.create(company=other, name='Outside')
@@ -100,7 +128,11 @@ class SupervisorContinuationTests(TransactionTestCase):
         for index, score in enumerate((70, 91, 91, None, 99)):
             employee = Employee.objects.create(department=other_dept if index == 4 else dept,
                                                employee_code=f'R-{index}', first_name='Fixture', last_name=str(index))
-            EmployeeAIProfile.objects.create(employee=employee, performance_score=score)
+            EmployeeAIProfile.objects.create(
+                employee=employee, performance_score=score, job_title=f'Role {index}',
+                experience_years=Decimal(index + 1),
+                availability_status='partially_available', current_workload=Decimal(20 + index),
+            )
             ids.append(employee.pk)
         with open_postgres_checkpoints(setup=True) as store:
             service = self.service(store)
@@ -109,8 +141,65 @@ class SupervisorContinuationTests(TransactionTestCase):
         self.assertEqual(state['plan'].tasks[0].capability, 'database.list_employees')
         output = state['results']['employee_ranking'].output
         self.assertEqual([employee['id'] for employee in output['employees']], ids[1:3])
+        self.assertEqual([employee['rank'] for employee in output['employees']], [1, 2])
+        self.assertEqual(output['employees'][0]['employee_name'], 'Fixture 1')
+        self.assertEqual(output['employees'][0]['department_name'], dept.name)
+        self.assertEqual(output['employees'][0]['job_title'], 'Role 1')
+        self.assertEqual(output['employees'][0]['experience_years'], '2.00')
+        self.assertEqual(output['employees'][0]['performance_score'], '91.00')
+        self.assertEqual(output['employees'][0]['availability_status'], 'partially_available')
+        self.assertEqual(output['employees'][0]['current_workload'], '21.00')
         self.assertEqual(output['total'], 3)
         self.assertEqual(output['order_by'], 'performance_score')
+        self.planner.invoke.assert_not_called()
+
+        with open_postgres_checkpoints() as store:
+            service = self.service(store)
+            for prompt in (
+                'Find the top 3 employees in the Backend Engineering department based on their performance scores.',
+                'Show the top 3 employees within Backend Eng using their performance scores.',
+                f'List top 3 employees from department ID {dept.pk} ranked by performance score.',
+            ):
+                with self.subTest(prompt=prompt):
+                    department_thread = service.create_thread(self.user, self.company.pk)
+                    department_state = service.turn(
+                        department_thread, self.user, self.company.pk, prompt,
+                    )
+                    self.assertIsNotNone(
+                        department_state['plan'],
+                        f"decision={department_state['decision']!r}; "
+                        f"pending={department_state['pending_request']!r}",
+                    )
+                    task = department_state['plan'].tasks[0]
+                    self.assertEqual(task.capability, 'database.list_employees')
+                    self.assertEqual(task.inputs['department_id'], dept.pk)
+                    self.assertEqual(task.inputs['order_by'], 'performance_score')
+                    self.assertEqual(department_state['results']['employee_ranking'].output['total'], 3)
+                    self.assertTrue(all(
+                        employee['department_id'] == dept.pk
+                        for employee in department_state['results']['employee_ranking'].output['employees']
+                    ))
+
+            ambiguous_thread = service.create_thread(self.user, self.company.pk)
+            ambiguous = service.turn(
+                ambiguous_thread, self.user, self.company.pk,
+                'Find the top 3 employees in Engineering based on their performance scores.',
+            )
+            choices = ambiguous['pending_request']['entity_choices']
+            self.assertEqual(ambiguous['decision'].outcome, 'clarification')
+            self.assertEqual({row['id'] for row in choices['records']}, {dept.pk, ambiguous_dept.pk})
+            self.assertNotIn('employee_ranking', ambiguous['results'])
+
+        with open_postgres_checkpoints() as store:
+            selected = self.service(store).turn(
+                ambiguous_thread, self.user, self.company.pk,
+                f"Select entity {dept.pk} {choices['token']}",
+            )
+        self.assertEqual(
+            selected['results']['employee_ranking'].output['employees'][0]['department_id'],
+            dept.pk,
+        )
+        self.assertEqual(selected['results']['employee_ranking'].output['total'], 3)
         self.planner.invoke.assert_not_called()
 
     @patch('orchestrator.graph.nodes.dispatch_real')

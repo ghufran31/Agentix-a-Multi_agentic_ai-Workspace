@@ -103,10 +103,127 @@ class ProjectLookupConversationTests(TransactionTestCase):
                 self.assertIsNone(state['project_id'])
                 self.assertNotIn('lookup', state['results'])
 
+    def test_parallel_project_reads_keep_distinct_company_scoped_targets(self):
+        second = Project.objects.create(company=self.company, name='Synthetic launch')
+        for targets in ((self.project.name, second.name), (self.project.pk, second.pk)):
+            with self.subTest(targets=targets):
+                self.planner.invoke.return_value = mock_planner(*[
+                    task(f'lookup_{index}', 'database.get_project', {'project_id': value})
+                    for index, value in enumerate(targets)
+                ]).invoke.return_value
+                request = (f'Compare project {targets[0]} and project {targets[1]} using saved data. Read only.')
+                thread = self.service.create_thread(self.user, self.company.pk)
+                state = self.service.turn(thread, self.user, self.company.pk, request)
+                self.assertEqual(state['execution_summary'].status, 'done')
+                self.assertEqual({
+                    result.output['execution_results'][0]['data']['project']['id']
+                    for result in state['results'].values()
+                }, {self.project.pk, second.pk})
+                self.assertIsNone(state['project_id'])
+                self.assertIn('### Project comparison', summary_sections(state['execution_summary'])[0])
+
+    def test_active_project_count_uses_company_scoped_legacy_statuses(self):
+        self.project.status = 'active'
+        self.project.save(update_fields=['status'])
+        self.foreign.status = 'active'
+        self.foreign.save(update_fields=['status'])
+        for status in ('In Progress', 'in_progress', 'ongoing', 'draft', 'on_hold', 'completed'):
+            Project.objects.create(company=self.company, name=f'Fixture {status}', status=status)
+        service = SupervisorConversations(
+            specialist_registry(), memory_checkpoints(), mode='real', planner=self.planner,
+            grants=lambda _: ({'database.list_projects'}, {'projects.read'}),
+        )
+        caller = (self.user, self.company.pk)
+        thread = service.create_thread(*caller)
+        state = service.turn(thread, *caller, 'How many active projects do we have?')
+        self.assertEqual(state['results']['lookup'].output['total'], 4)
+        self.assertEqual(len(state['results']['lookup'].output['projects']), 1)
+        self.assertEqual(summary_sections(state['execution_summary']), ['Total active projects: 4.'])
+        self.planner.invoke.assert_not_called()
+
 
 class RealDispatchTests(SimpleTestCase):
     context = ExecutionContext(7, 9, frozenset({'project.plan', 'research.search'}))
     registry = specialist_registry()
+
+    def test_read_only_workflow_cannot_pause_for_a_mutation(self):
+        capability = 'database.delete_project'
+        context = ExecutionContext(7, 9, frozenset({capability, 'research.search'}),
+                                   frozenset({'projects.write', 'approvals.decide', 'research.read'}))
+        graph = build_persistent_graph(self.registry, mode='real', checkpointer=memory_checkpoints().saver,
+                                       planner=mock_planner(
+                                           task('research', 'research.search', {'question': 'Public topic'}),
+                                           task('delete', capability, {'project_id': 1}),
+                                       ))
+        state = graph.invoke({'request': 'Compare the records and public sources. Do not modify anything.'},
+                             {'configurable': {'thread_id': 'read-only-plan'}}, context=context)
+        self.assertEqual(state['errors'][0].code, 'read_only_conflict')
+        self.assertFalse(state['results'])
+        self.assertFalse(state['pending_approvals'])
+
+    def test_duplicate_mutations_and_integer_entity_substitutions_fail_preflight(self):
+        from orchestrator.core.plan_schemas import ExecutionPlan
+        from orchestrator.core.plan_validator import PlanLimits, PlanValidationFailure, validate_plan
+
+        delete = 'database.delete_project'
+        context = ExecutionContext(7, 9, frozenset({delete, 'research.search', 'database.get_project'}),
+                                   frozenset({'projects.write', 'projects.read', 'approvals.decide'}))
+        scenarios = (
+            ('duplicate_mutation', [task('a', delete, {'project_id': 1}), task('b', delete, {'project_id': 1})]),
+            ('reference_entity_mismatch', [
+                task('report', 'research.search', {'question': 'Public topic'}),
+                task('lookup', 'database.get_project', {}, depends_on=['report'],
+                     references={'project_id': {'task_id': 'report', 'field': 'model_responses'}}),
+            ]),
+        )
+        for code, tasks in scenarios:
+            with self.subTest(code=code), self.assertRaises(PlanValidationFailure) as captured:
+                validate_plan(ExecutionPlan.model_validate({'goal': 'Fixture', 'tasks': tasks}),
+                              self.registry, context, PlanLimits(), require_mock=False, allow_approvals=True)
+            self.assertEqual(captured.exception.diagnostic['error_code'], code)
+
+    def test_scheduler_blocks_duplicate_mutation_after_references_converge(self):
+        from orchestrator.core.plan_schemas import ExecutionPlan, TaskResult
+        from orchestrator.graph.scheduling import schedule_tasks
+
+        delete = 'database.delete_project'
+        plan = ExecutionPlan.model_validate({'goal': 'Fixture', 'tasks': [
+            task('first', delete, {'project_id': 7}),
+            task('lookup', 'project.list_requirements', {'project_id': 7}),
+            task('second', delete, {}, depends_on=['lookup'],
+                 references={'project_id': {'task_id': 'lookup', 'field': 'project_id'}}),
+        ]})
+        results = {
+            'first': TaskResult(task_id='first', agent='database', capability=delete,
+                                status='done', output={'project_id': 7}),
+            'lookup': TaskResult(task_id='lookup', agent='project', capability='project.list_requirements',
+                                 status='done', output={'project_id': 7}),
+        }
+        decision = schedule_tasks({
+            'order': ('first', 'lookup', 'second'), 'plan': plan, 'results': results,
+            'task_statuses': {'first': 'done', 'lookup': 'done', 'second': 'pending'},
+            'approval_records': {'first': {'status': 'approved', 'capability': delete,
+                                           'inputs': {'project_id': 7}}},
+        }, Mock(), self.registry, approvals=True, approval_ttl=60)
+        self.assertEqual(decision['results']['second'].error.code, 'duplicate_mutation')
+        self.assertEqual(decision['pending_approvals'], [])
+        self.assertEqual(decision['ready'], [])
+
+    @patch('orchestrator.core.specialist_dispatch._read_context')
+    @patch('orchestrator.core.specialist_dispatch.execute_research', side_effect=research_result)
+    def test_persistent_planner_schedules_implied_dependency_before_consumer(self, execute, read_context):
+        graph = build_persistent_graph(self.registry, mode='real', checkpointer=memory_checkpoints().saver,
+                                       planner=mock_planner(
+                                           task('followup', 'research.search', {},
+                                                references={'question': {'task_id': 'source', 'field': 'question'}}),
+                                           task('source', 'research.search', {'question': 'Original question'}),
+                                       ))
+        state = graph.invoke({'request': 'Compare the evidence and report the result.'},
+                             {'configurable': {'thread_id': 'implied-dependency'}}, context=self.context)
+        self.assertEqual(state['execution_summary'].status, 'done')
+        self.assertEqual(state['order'], ('source', 'followup'))
+        self.assertEqual(state['results']['followup'].output['question'], 'Original question')
+        self.assertEqual(execute.call_count, 2)
 
     @patch('orchestrator.core.specialist_dispatch._read_context')
     @patch('orchestrator.agents.project.agent.build_project_output_model')
@@ -294,7 +411,8 @@ class RealDispatchTests(SimpleTestCase):
     @patch('orchestrator.core.specialist_dispatch.execute_research')
     def test_research_failure_preserves_safe_diagnostics(self, execute, read_context):
         execute.return_value = ResearchResult(
-            question='Fixture', status='error', errors=['ungrounded_citation', 'private raw value'],
+            question='Fixture', status='error',
+            errors=['ungrounded_citation', 'page_timeout', 'http_404', 'private raw value'],
             tool_results=[{'name': 'search_web', 'requests': 1, 'credits': 1}],
         )
         graph = build_integrated_graph(
@@ -303,7 +421,14 @@ class RealDispatchTests(SimpleTestCase):
         )
         result = graph.invoke({'request': 'Research'}, context=self.context)['results']['search']
         self.assertEqual(result.error.code, 'research_failed')
-        self.assertEqual(result.metadata['research_errors'], ['ungrounded_citation'])
+        self.assertEqual(
+            result.metadata['research_errors'],
+            ['ungrounded_citation', 'page_timeout', 'http_404'],
+        )
+        self.assertEqual(
+            result.metadata['source_extraction_errors'],
+            ['http_404', 'page_timeout'],
+        )
         self.assertEqual(result.metadata['search_credits'], 1)
         self.assertIsNone(result.output)
 
@@ -533,7 +658,7 @@ class ScopedDataDispatchTests(TransactionTestCase):
         user, company_id = self.context.user, self.context.company.pk
         thread = service.create_thread(user, company_id)
         events = []
-        result = service.turn(thread, user, company_id, f'Rank employees for project #{self.project.pk}.',
+        result = service.turn(thread, user, company_id, f'Look up project #{self.project.pk} and rank its employees.',
                               events=events.append, workspace_details=True)
         self.assertEqual(result['task_statuses'], {'lookup': 'done', 'rank': 'done'})
         output = result['results']['rank'].output['structured_output']
@@ -548,7 +673,8 @@ class ScopedDataDispatchTests(TransactionTestCase):
                           if event['type'] == 'agent_result' and event['task_id'] == 'rank')
         self.assertEqual(rank_event['result']['candidates'][0]['employee_id'], self.employees[1].pk)
         self.assertEqual(rank_event['tools'], ['rank_project_employees'])
-        self.assertIn(f'Ranked 2 employees. Employee #{self.employees[1].pk} ranked first.',
+        top = self.employees[1]
+        self.assertIn(f'Ranked 2 employees. {top.first_name} {top.last_name} ranked first.',
                       summary_sections(result['execution_summary']))
 
     def test_foreign_project_is_not_found_and_matching_is_blocked(self):

@@ -17,6 +17,20 @@ state. Register conversation ownership server-side before the first turn.
 Thread IDs are namespaced by user and company. One process serializes turns
 per thread. Multi-process deployment requires coordinated single-writer access.
 
+## Intent routing
+
+Before planning, the Supervisor uses provider-free routing to distinguish
+general conversation, capability questions, informational questions, business
+requests, contextual follow-ups, topic changes, and cancellations. Capability
+answers are built from the caller's currently visible registry entries, after
+the runtime authorization filter; the response does not imply access to
+unavailable operations. Supported natural-language and minor-typo variants of
+simple reads continue through the existing deterministic capability routes.
+Recent messages remain available for contextual follow-ups, while explicit or
+independent new requests leave stale pending drafts behind. Intent hints inform
+planning but do not replace capability authorization, grounding, schema
+validation, company scoping, or approval checks.
+
 The in-process registry lists trusted handlers by name and capability. To add
 an agent, register an `AgentSpec` with its name, description, capabilities,
 handler, and required permissions. Add a `CapabilitySpec` with a description,

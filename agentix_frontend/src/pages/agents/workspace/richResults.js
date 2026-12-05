@@ -50,7 +50,7 @@ const entities = {
 }
 const receiptFields = ["project_id", "employee_id", "employee_skill_id", "department_id", "skill_id", "ai_agent_id",
   "requirement_id", "project_member_id", "recommendation_id", "name", "deadline", "requirements_created", "saved_count",
-  "role", "member_type", "status", "deleted", "removed", "duplicate_recovered"]
+  "reused_count", "role", "member_type", "status", "deleted", "removed", "duplicate_recovered"]
 
 export function responseView(task) {
   const capability = task.capability ?? task.title ?? ""
@@ -61,6 +61,12 @@ export function responseView(task) {
   const title = readable(capability.split(".").at(-1) || "Result")
   const kind = resultKinds[capability] ?? "fallback"
   const data = { ...task.result, ...task.presentation }
+  if (capability === "matching.assignment_summary") {
+    const count = Number.isInteger(data.count) ? data.count : 0
+    const project = Number.isInteger(data.project_id) ? ` to project #${data.project_id}` : ""
+    return { title: "Team assignment", kind: "mutationConfirmation", status: task.status,
+      text: `Assigned ${count} employee${count === 1 ? "" : "s"}${project}.` }
+  }
   if (capability === "supervisor.entity_choices") return { title: `Matching ${data.kind} records`, kind: "entityChoices",
     status: task.status, rows: list(data.records), token: data.token }
   const base = { title, kind, status: task.status }
@@ -69,6 +75,20 @@ export function responseView(task) {
   if (kind === "evidence") return { ...base, text: data.answer, researchMarkdown: data.research_markdown,
     findings: list(data.findings), sources: list(data.cited_sources), citations: list(data.citations) }
   if (kind === "ranking") return { ...base, rows: data.candidates ?? data.recommendations ?? (data.recommendation ? [data.recommendation] : []), total: data.total }
+  if (capability === "database.list_employees" && data.order_by && Array.isArray(data.employees)) {
+    const offset = Number.isInteger(data.offset) ? data.offset : 0
+    const rows = data.employees.map((row, index) => ({
+      ...row,
+      rank: row.rank ?? offset + index + 1,
+      employee_name: row.employee_name ||
+        [row.first_name, row.last_name].filter(value => typeof value === "string" && value.trim()).join(" ") ||
+        `Employee #${row.id}`,
+    }))
+    return { ...base, title: `Employees ranked by ${readable(data.order_by)}`, kind: "employeeRanking",
+      rows, total: data.total, offset, preserveColumns: true,
+      keys: ["rank", "employee_name", "department_name", "job_title", "performance_score",
+        "experience_years", "availability_status", "current_workload"] }
+  }
   if (kind === "specification") return { ...base, text: data.answer, specification: data.specification ?? data.proposal?.specification, fields: scalarFields(data, ["milestone_count", "current_requirement_count"]) }
   if (kind === "mail") return { ...base, rows: list(data.messages), text: data.body,
     fields: scalarFields(data, ["subject", "message_count", "has_more", "truncated", "has_summary", "address_count", "delivered", "duplicate_recovered"]) }
@@ -81,6 +101,39 @@ export function responseView(task) {
     return { ...base, fields: scalarFields(data, receiptFields) }
   }
   return { ...base, fields: scalarFields(data) }
+}
+
+export function conciseMutationTasks(tasks) {
+  const terminal = tasks.filter(task => ["completed", "failed", "blocked", "cancelled"].includes(task.status))
+  const groups = new Map()
+  const summarized = new Set()
+  const assignedRecommendations = new Set()
+  for (const task of terminal) {
+    if (task.capability !== "matching.assign_project_member" || task.status !== "completed") continue
+    const result = task.result ?? task.output ?? {}
+    if (!Number.isInteger(result.project_id)) continue
+    const group = groups.get(result.project_id) ?? { count: 0 }
+    group.count += 1
+    if (Number.isInteger(result.recommendation_id)) assignedRecommendations.add(result.recommendation_id)
+    groups.set(result.project_id, group)
+    summarized.add(task)
+  }
+  if (!groups.size) return terminal
+  for (const task of terminal) {
+    if (task.capability !== "matching.update_recommendation_status") continue
+    const result = task.result ?? task.output ?? {}
+    const recommendationId = result.recommendation?.id
+    if (assignedRecommendations.has(recommendationId)) summarized.add(task)
+  }
+  return [
+    ...terminal.filter(task => !summarized.has(task)),
+    ...[...groups].map(([project_id, group]) => ({
+      id: `assignment-summary-${project_id}`,
+      capability: "matching.assignment_summary",
+      status: "completed",
+      result: { project_id, count: group.count },
+    })),
+  ]
 }
 
 export function entityChoiceTask(choices) {

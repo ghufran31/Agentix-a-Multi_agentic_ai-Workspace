@@ -35,7 +35,7 @@ confirm receipt by the destination mail server.
 Read results are bounded plain text. Email content stays in the authorized
 task result and is treated as untrusted. The planner receives execution status,
 and the graph blocks downstream references from message, thread and summary
-results. Groq handles composition from the user's brief. The summaries use local
+results. The configured specialist model handles composition from the user's brief. The summaries use local
 extraction. Drafts are proposals in Agentix. They do not create Gmail drafts.
 
 Supervisor checkpoints can retain mail results, draft bodies and attachment

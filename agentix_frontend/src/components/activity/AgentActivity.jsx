@@ -1,5 +1,6 @@
-import { Activity, ArrowDownRight, BookOpen, Check, Clock3, Database, FolderKanban, GitBranch, Mail, Search, ShieldCheck, Sparkles, Users, X } from "lucide-react"
+import { Activity, ArrowDownRight, BookOpen, Clock3, Database, FolderKanban, GitBranch, Mail, Search, Sparkles, Users } from "lucide-react"
 import { durationBetween, executionGroups, statuses, usageLabels } from "./activityPresentation.js"
+import { ApprovalCard } from "./ApprovalCard"
 import "./agentActivity.css"
 
 const agentIcons = {
@@ -21,34 +22,6 @@ function Timestamp({ label, value }) {
   if (!value || !Number.isFinite(Date.parse(value))) return null
   const time = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }).format(new Date(value))
   return <span title={label}><time dateTime={value}>{time}</time></span>
-}
-
-function ReviewDetails({ value }) {
-  if (Array.isArray(value)) return <ul>{value.map((item, i) => <li key={i}><ReviewDetails value={item} /></li>)}</ul>
-  if (value && typeof value === "object") return <dl className="aw-result-facts">{Object.entries(value).map(([label, item]) =>
-    <div key={label}><dt>{label.replaceAll("_", " ")}</dt><dd><ReviewDetails value={item} /></dd></div>)}</dl>
-  return value == null ? "—" : String(value)
-}
-
-export function ApprovalCard({ approval, onApproval, demo, approvalBusy, showRaw = true }) {
-  const pending = approval.status === "pending" || approval.status === "requested"
-
-  return (
-    <section className="aaw-approval" aria-label={demo ? "Simulated approval" : "Approval request"}>
-      <header><ShieldCheck size={16} aria-hidden="true" /> {demo ? "Simulated approval" : "Approval request"}</header>
-      <strong>{approval.title}</strong>
-      {approval.details != null && (showRaw ? <pre>{showValue(approval.details)}</pre> : <ReviewDetails value={approval.details} />)}
-      {pending ? (
-        <div className="aaw-approval-actions">
-          <button type="button" disabled={approvalBusy} onClick={() => onApproval(approval.id, "rejected")}><X size={14} /> Reject</button>
-          <button type="button" disabled={approvalBusy} onClick={() => onApproval(approval.id, "approved")}><Check size={14} /> Approve</button>
-        </div>
-      ) : <span className="aaw-meta" role="status">{{
-        approved: "Approved", rejected: "Rejected", cancelled: "Cancelled", submitted: "Decision submitted",
-        expired: "Expired", invalid: "Invalid decision", closed: "Request closed",
-      }[approval.status]}{demo ? " in demo" : ""}</span>}
-    </section>
-  )
 }
 
 function ExecutionTask({ task, agent, selected, onSelectAgent, dependencyNames, demo }) {
@@ -100,7 +73,7 @@ function ExecutionTask({ task, agent, selected, onSelectAgent, dependencyNames, 
   )
 }
 
-export function AgentActivity({ agents, run, selectedAgent, onSelectAgent, onApproval, demo = true, approvalBusy }) {
+export function AgentActivity({ agents, run, selectedAgent, onSelectAgent, onApproval, demo = true, approvalBusy, approvalSubmission }) {
   const tasks = run?.tasks ?? []
   const groups = executionGroups(tasks)
   const completed = tasks.filter(({ status }) => status === "completed").length
@@ -138,13 +111,13 @@ export function AgentActivity({ agents, run, selectedAgent, onSelectAgent, onApp
                   <div key={task.id}>
                     <ExecutionTask task={task} agent={agentById.get(task.agentId)} selected={selectedAgent === task.agentId} demo={demo}
                       onSelectAgent={onSelectAgent} dependencyNames={(task.dependencies ?? []).map((id) => taskById.get(id)?.title ?? id)} />
-                    {approval?.taskId === task.id && <ApprovalCard approval={approval} onApproval={onApproval} demo={demo} approvalBusy={approvalBusy} />}
+                    {approval?.taskId === task.id && <ApprovalCard approval={approval} onApproval={onApproval} demo={demo} approvalBusy={approvalBusy} approvalSubmission={approvalSubmission} agentId={taskById.get(approval.taskId)?.agentId} />}
                   </div>
                 ))}
               </li>
             ))}
           </ol>
-          {approval && !taskById.has(approval.taskId) && <ApprovalCard approval={approval} onApproval={onApproval} demo={demo} approvalBusy={approvalBusy} />}
+          {approval && !taskById.has(approval.taskId) && <ApprovalCard approval={approval} onApproval={onApproval} demo={demo} approvalBusy={approvalBusy} approvalSubmission={approvalSubmission} agentId={taskById.get(approval.taskId)?.agentId} />}
         </>
       )}
     </section>

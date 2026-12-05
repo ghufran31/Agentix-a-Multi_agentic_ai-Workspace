@@ -9,7 +9,7 @@ not contact providers.
 | --- | --- | --- |
 | `groq` | `GROQ_API_KEY` | `GROQ_MODEL_NAME=openai/gpt-oss-120b` |
 | `gemini` | `GOOGLE_API_KEY` | `GEMINI_MODEL_NAME=gemini-2.5-flash` |
-| `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL_NAME=openrouter/free` when selecting the free router directly |
+| `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL=deepseek/deepseek-v4.1-flash-1017` |
 
 Generate a Gemini key in [Google AI Studio](https://aistudio.google.com/apikey)
 for a Google project on the Free Tier. Paste it into `GOOGLE_API_KEY` and
@@ -20,7 +20,12 @@ establish the project's billing tier. See
 The factory uses the Gemini Developer API and native JSON Schema with
 Pydantic validation.
 
-## Supervisor routing
+## Optional legacy Supervisor routing
+
+OpenRouter is the default for generation. For current settings, price caps,
+native model routing and independent Groq fallback, see the
+[OpenRouter integration guide](../llm_implementation/02_OPENROUTER.md).
+The following settings explicitly select the older multi-provider chain.
 
 ```dotenv
 SUPERVISOR_LLM_PROVIDER=groq

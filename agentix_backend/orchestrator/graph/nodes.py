@@ -1,6 +1,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from time import perf_counter
+from uuid import uuid4
 
 from langchain_core.messages import AIMessage
 from langgraph.config import get_stream_writer
@@ -29,13 +30,41 @@ def resolve_inputs(task, capability, prerequisites):
     return capability.input_schema.model_validate(inputs, strict=True)
 
 
-def begin_turn(state):
+FOLLOWUP_OUTPUTS = {
+    'matching.rank', 'matching.save_recommendations', 'matching.assign_project_member',
+    'database.list_employees', 'research.search',
+}
+
+
+def begin_turn(state, *, compact=False):
     history = {**state.get('previous_results', {}), **state.get('results', {})}
     recent = state.get('recent_results', list(state.get('previous_results', {}).values()))
+    batch = uuid4().hex
+    current = [
+        result.model_copy(update={'metadata': {**result.metadata, 'history_batch': batch}})
+        if result.capability == 'matching.assign_project_member' else result
+        for result in state.get('results', {}).values()
+    ]
+    previous = dict(list(history.items())[-20:])
+    recent = [*recent, *current][-20:]
+    if compact:
+        previous = {key: result.model_copy(update={'output': {}, 'metadata': {}})
+                    if result.status == 'done' else result for key, result in previous.items()}
+        recent = [result.model_copy(update={'output': {}, 'metadata': {}})
+                  if result.status == 'done' and result.capability not in FOLLOWUP_OUTPUTS else result
+                  for result in recent]
+    previous_decision = state.get('decision')
+    summary = state.get('execution_summary')
+    failed = state.get('last_workflow_failed', False)
+    if previous_decision and previous_decision.outcome == 'planning_error':
+        failed = True
+    elif summary is not None:
+        failed = summary.status == 'failed'
     return {
         'messages': Overwrite(state.get('messages', [])[-22:]),
-        'previous_results': dict(list(history.items())[-20:]),
-        'recent_results': [*recent, *state.get('results', {}).values()][-20:],
+        'previous_results': previous,
+        'recent_results': recent,
+        'last_workflow_failed': failed,
         'results': Overwrite({}), 'pending_approvals': [], 'approval_records': {},
         'execution_summary': None, 'task_statuses': {}, 'order': (), 'ready': [],
     }

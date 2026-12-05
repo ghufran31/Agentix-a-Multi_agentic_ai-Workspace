@@ -15,7 +15,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from companies.models import Company, CompanyUser
 from config.asgi import application
-from .models import WorkspaceConversation, WorkspaceRun, WorkspaceRunEvent
+from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun, WorkspaceRunEvent
 from .workspace_events import WorkspaceEvent, publish_workspace_event
 from .workspace_runs import envelope
 
@@ -141,6 +141,35 @@ class WorkspaceSocketTests(TransactionTestCase):
             await publish_workspace_event(envelope(third))
             self.assertEqual([(await self.event(ws)).event_id, (await self.event(ws)).event_id], [third.pk, fourth.pk])
             self.assertTrue(await ws.receive_nothing(timeout=0.12))
+
+    async def test_terminal_response_replays_after_client_misses_notification(self):
+        run = await WorkspaceRun.objects.acreate(
+            conversation=self.chat, request_id=uuid4(), prompt='Synthetic response delivery',
+            status=WorkspaceRun.Status.FAILED,
+        )
+        queued = await WorkspaceRunEvent.objects.acreate(
+            run=run, conversation=self.chat, event_type='run.queued',
+        )
+        response = 'The Supervisor could not complete this run.'
+        message = await WorkspaceMessage.objects.acreate(
+            conversation=self.chat, client_id=uuid4(), role='assistant', content=response,
+        )
+        terminal = await WorkspaceRunEvent.objects.acreate(
+            run=run, conversation=self.chat, event_type='run.failed',
+            data={'message_id': str(message.client_id), 'text': response, 'error_code': 'execution_failed'},
+        )
+
+        async with self.socket(self.owner_token) as (ws, _):
+            await self.event(ws)
+            await self.send(ws, type='subscribe', conversation_id=str(self.chat.pk),
+                            after_event_id=queued.pk, ack_replay=True)
+            self.assertEqual((await self.event(ws)).event_type, 'chat.subscribed')
+            replayed = await self.event(ws)
+            self.assertEqual(replayed.event_id, terminal.pk)
+            self.assertEqual(replayed.event_type, 'run.failed')
+            self.assertEqual(replayed.data['text'], response)
+            ack = await self.event(ws)
+            self.assertEqual(ack.event_type, 'chat.replay_complete')
 
     async def test_pending_approval_replays_after_reconnect(self):
         run = await WorkspaceRun.objects.acreate(

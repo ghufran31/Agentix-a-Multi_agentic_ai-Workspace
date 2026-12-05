@@ -14,7 +14,14 @@ class SaveRecommendationsOutput(Contract):
     project_id: int
     recommendation_ids: list[int] = Field(max_length=25)
     saved_count: int = Field(ge=0, le=25)
+    reused_count: int = Field(default=0, ge=0, le=25)
     duplicate_recovered: bool = False
+
+    @model_validator(mode='after')
+    def result_counts_match(self) -> Self:
+        if self.saved_count + self.reused_count != len(self.recommendation_ids):
+            raise ValueError('Saved and reused counts must match the returned recommendations.')
+        return self
 
 
 class RecommendationListInput(Contract):
@@ -72,8 +79,15 @@ class UpdateRecommendationStatusOutput(Contract):
 
 class AssignProjectMemberInput(Contract):
     project_id: int = Field(gt=0)
-    recommendation_id: int = Field(gt=0)
+    recommendation_id: int | None = Field(default=None, gt=0)
+    employee_id: int | None = Field(default=None, gt=0)
     role: str | None = Field(default=None, max_length=150)
+
+    @model_validator(mode='after')
+    def require_recommendation_or_employee(self) -> Self:
+        if (self.recommendation_id is None) == (self.employee_id is None):
+            raise ValueError('Specify exactly one saved recommendation or employee.')
+        return self
 
 
 class AssignProjectMemberOutput(Contract):

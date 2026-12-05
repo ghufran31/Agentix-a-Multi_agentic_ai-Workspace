@@ -385,10 +385,26 @@ def _research(inputs, context):
         'BadRequestError', 'GraphRecursionError', 'invalid_summary', 'ungrounded_citation',
         'invalid_tool_response', 'no_grounded_findings', 'no_results', 'search_timeout',
         'search_unavailable', 'search_quota', 'missing_tavily_key', 'tavily_auth_failed',
+        'research_model_unconfigured', 'provider_error', 'provider_unavailable',
+        'empty_page', 'page_timeout', 'redirect_limit', 'unsupported_content',
+        'unsafe_or_unreachable_url',
     }
-    diagnostics = [code for code in result.errors if code in safe_errors]
+    diagnostics = [
+        code for code in result.errors
+        if code in safe_errors or (
+            isinstance(code, str) and len(code) == 8 and code.startswith('http_')
+            and code[5:].isdigit() and 100 <= int(code[5:]) <= 599
+        )
+    ]
     if diagnostics:
         metadata['research_errors'] = diagnostics
+    source_errors = [code for code in diagnostics if (
+        code in {'empty_page', 'page_timeout', 'redirect_limit', 'unsupported_content',
+                 'unsafe_or_unreachable_url'}
+        or code.startswith('http_')
+    )]
+    if source_errors:
+        metadata['source_extraction_errors'] = sorted(set(source_errors))
     if result.provider_status is not None:
         metadata['provider_status'] = result.provider_status
     if result.provider_code in {'tool_use_failed', 'rate_limit_exceeded'}:
@@ -397,11 +413,21 @@ def _research(inputs, context):
     if credits:
         metadata['search_credits'] = sum(credits)
     if result.provider_status == 429 or 'search_quota' in result.errors:
-        raise DispatchFailure('rate_limited', 'A research provider is rate limited.', metadata)
+        raise DispatchFailure('rate_limited', 'Research is rate limited. Try again after the provider limit resets.', metadata)
     if 'search_timeout' in result.errors:
         raise DispatchFailure('specialist_timeout', 'Research timed out.', metadata)
     if result.status == 'error' or not result.summary or not result.summary.findings or not result.sources:
-        raise DispatchFailure('research_failed', 'The Research Agent returned no validated findings.', metadata)
+        message = next((message for codes, message in (
+            ({'missing_tavily_key', 'tavily_auth_failed'},
+             'Web search is unavailable. Ask your administrator to check the Tavily configuration.'),
+            ({'search_unavailable'}, 'Web search is temporarily unavailable. Try again later.'),
+            ({'invalid_summary'}, 'Sources were collected, but the report could not be validated. Try a narrower question.'),
+            ({'ungrounded_citation'}, 'The report cited sources that could not be verified. Try specifying official or primary sources.'),
+            ({'provider_error', 'provider_unavailable', 'research_model_unconfigured'},
+             'The research model is unavailable. Try again later or ask your administrator to check the configured model.'),
+        ) if codes.intersection(result.errors)),
+            'No verified findings were available. Try more specific keywords or name a public source.')
+        raise DispatchFailure('research_failed', message, metadata)
     citations = {url for finding in result.summary.findings for url in finding.urls}
     if not citations <= {str(source.url) for source in result.sources}:
         raise DispatchFailure('invalid_task_output', 'Research citations did not match the returned sources.', metadata)

@@ -1,8 +1,9 @@
 # Agent 05 Research Agent
 
 Set `TAVILY_API_KEY` in the repository-root `.env` loaded by Django.
-Keep credentials in that ignored file or in the process environment. Groq uses
-the existing `GROQ_API_KEY` and `GROQ_MODEL_NAME` configuration.
+Keep credentials in that ignored file or in the process environment. The
+Research Agent uses the centralized specialist model configuration. OpenRouter
+uses a structured-output tool with Pydantic validation.
 
 `search_web` requests 3–5 results through Tavily Basic, with optional domain
 and freshness filters. Search diagnostics show requests and credits when
@@ -20,7 +21,10 @@ streams the complete report and saves it with the assistant message.
 
 In the same conversation, try “Using the same sources, explain the second
 finding.” The Supervisor reuses cited checkpoint evidence for this kind of
-follow-up. It makes one synthesis call and skips fresh search and page reads.
+follow-up. It normally makes one synthesis call and skips fresh search and
+page reads. Malformed, incomplete, or truncated output can trigger one
+shorter synthesis attempt using the same evidence. A provider rate limit stops
+recovery. Report citations still require a match to the collected evidence.
 Ask for fresh research when the existing evidence does not cover the question.
 
 From `agentix_backend`:

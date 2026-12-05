@@ -84,6 +84,34 @@ def _recommendation(scope, project_id, recommendation_id, *, lock=False):
     return recommendation
 
 
+def _recommendation_for_assignment(scope, project_id, inputs, *, lock=False):
+    if inputs.recommendation_id is not None:
+        return _recommendation(
+            scope, project_id, inputs.recommendation_id, lock=lock,
+        )
+    query = Recommendation.objects.filter(
+        project_id=project_id,
+        project__company=scope.company,
+        employee_id=inputs.employee_id,
+        status__in=('pending', 'approved'),
+    ).select_related(
+        'project', 'employee__department', 'employee__ai_profile', 'ai_agent',
+    ).order_by('rank', 'pk')
+    if lock:
+        query = query.select_for_update(of=('self',))
+    records = list(query)
+    recommendation = next(
+        (item for item in records if item.status == 'approved'),
+        records[0] if records else None,
+    )
+    if recommendation is None:
+        raise _failure(
+            'not_found',
+            'No saved recommendation exists for this employee and project.',
+        )
+    return recommendation
+
+
 def _member(scope, project_id, member_id, *, lock=False):
     query = ProjectMember.objects.filter(
         project_id=project_id,
@@ -182,6 +210,20 @@ def _review_scope(scope, capability, inputs, *, lock=False):
             raise _failure('invalid_ranking', 'A complete verified ranking is required.')
         project = _project(scope, ranking.metadata.project_id, lock=lock)
         candidates = _candidate_review(scope, project, ranking, lock=lock)
+        existing = {}
+        for item in Recommendation.objects.filter(
+            project=project,
+            employee_id__in=[candidate.employee_id for candidate in ranking.candidates],
+        ).order_by('rank', 'pk'):
+            existing.setdefault(item.employee_id, item)
+        for candidate in candidates:
+            recommendation = existing.get(candidate['employee_id'])
+            candidate['existing_recommendation_id'] = (
+                recommendation.pk if recommendation else None
+            )
+            candidate['existing_recommendation_status'] = (
+                recommendation.status if recommendation else None
+            )
         return {
             'operation': 'save ranked employee recommendations',
             'project_id': project.pk,
@@ -213,8 +255,8 @@ def _review_scope(scope, capability, inputs, *, lock=False):
 
     if capability == 'matching.assign_project_member':
         _project(scope, inputs.project_id, lock=lock)
-        recommendation = _recommendation(
-            scope, inputs.project_id, inputs.recommendation_id, lock=lock,
+        recommendation = _recommendation_for_assignment(
+            scope, inputs.project_id, inputs, lock=lock,
         )
         candidate_filter = (
             Q(employee_id=recommendation.employee_id)
@@ -281,7 +323,15 @@ def _execute(capability, inputs, scope):
                 'skill_assignments__skill',
             ).order_by('pk').select_for_update(of=('self',))
         }
-        created = []
+        existing = {}
+        for item in Recommendation.objects.filter(
+            project=project,
+            employee_id__in=[candidate.employee_id for candidate in ranking.candidates],
+        ).select_for_update(of=('self',)).order_by('rank', 'pk'):
+            existing.setdefault(item.employee_id, item)
+        recommendation_ids = []
+        saved_count = 0
+        reused_count = 0
         for candidate in ranking.candidates:
             employee = employees.get(candidate.employee_id)
             if employee is None:
@@ -295,21 +345,29 @@ def _execute(capability, inputs, scope):
                     'candidate_ineligible',
                     'A ranked employee is no longer eligible for this project.',
                 )
-            score = Decimal(str(candidate.model_score)).quantize(
-                Decimal('0.00001'), rounding=ROUND_HALF_UP,
-            )
-            created.append(Recommendation.objects.create(
-                project=project,
-                employee=employee,
-                recommended_role=employee.ai_profile.job_title,
-                score=score,
-                rank=candidate.rank,
-                reason=candidate.explanation,
-            ))
+            recommendation = existing.get(candidate.employee_id)
+            if recommendation is None:
+                score = Decimal(str(candidate.model_score)).quantize(
+                    Decimal('0.00001'), rounding=ROUND_HALF_UP,
+                )
+                recommendation = Recommendation.objects.create(
+                    project=project,
+                    employee=employee,
+                    recommended_role=employee.ai_profile.job_title,
+                    score=score,
+                    rank=candidate.rank,
+                    reason=candidate.explanation,
+                )
+                existing[candidate.employee_id] = recommendation
+                saved_count += 1
+            else:
+                reused_count += 1
+            recommendation_ids.append(recommendation.pk)
         return SaveRecommendationsOutput(
             project_id=project.pk,
-            recommendation_ids=[item.pk for item in created],
-            saved_count=len(created),
+            recommendation_ids=recommendation_ids,
+            saved_count=saved_count,
+            reused_count=reused_count,
         ).model_dump(mode='json')
 
     if capability == 'matching.list_recommendations':
@@ -345,8 +403,8 @@ def _execute(capability, inputs, scope):
 
     if capability == 'matching.assign_project_member':
         project = _project(scope, inputs.project_id, lock=True)
-        recommendation = _recommendation(
-            scope, project.pk, inputs.recommendation_id, lock=True,
+        recommendation = _recommendation_for_assignment(
+            scope, project.pk, inputs, lock=True,
         )
         if recommendation.status != 'approved':
             raise _failure(

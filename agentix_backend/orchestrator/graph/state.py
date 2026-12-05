@@ -79,3 +79,4 @@ class PersistentState(IntegratedState):
     approval_records: dict[str, dict[str, JsonValue]]
     pending_request: dict[str, JsonValue] | None
     recent_results: list[TaskResult]
+    last_workflow_failed: bool

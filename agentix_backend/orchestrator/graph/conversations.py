@@ -1,4 +1,3 @@
-import re
 from dataclasses import replace
 from uuid import uuid4
 
@@ -9,6 +8,7 @@ from langgraph.types import Command
 from pydantic import ValidationError
 
 from orchestrator.core.execution_context import ExecutionContext
+from orchestrator.core.llm_budget import openrouter_budget
 from orchestrator.core.permissions import WRITER_ROLES, database_context
 from projects.models import Project
 
@@ -16,37 +16,8 @@ from .approvals import ApprovalDecision, ApprovalRequest
 from .builder import build_persistent_graph
 from .clarifications import project_reply_id
 from .events import stream_execution
+from .entities import MAX_PROJECT_ID, mentioned_project_ids
 from .recovery import retry_update, retryable_task_ids
-
-_PROJECT_REFERENCE = re.compile(
-    r'\b(?P<noun>projects?)(?:\s+(?P<label>ids?)\b\s*[:=#]?\s*|\s*#\s*|\s+)'
-    r'(?P<number>[+-]?[0-9]+)(?![\w-]|[.,][0-9])',
-    re.IGNORECASE,
-)
-_ADDITIONAL_PROJECT_REFERENCE = re.compile(
-    r'\s*(?:,|/|\bor\b|\band\b)\s*#?\s*([+-]?[0-9]+)(?![\w-]|[.,][0-9])'
-    r'(?=\s*(?:[,/!.?;)]|\b(?:and|or|please)\b|$))',
-    re.IGNORECASE,
-)
-_MAX_PROJECT_ID = 2**63 - 1
-
-
-def _mentioned_project_ids(request):
-    """Read explicit project identifiers from the current user turn only."""
-    values = []
-    for match in _PROJECT_REFERENCE.finditer(request):
-        if any((match.group(name) or '').lower().endswith('s') for name in ('noun', 'label')):
-            return {None}
-        values.append(match.group('number'))
-        end = match.end()
-        while (additional := _ADDITIONAL_PROJECT_REFERENCE.match(request, end)) is not None:
-            values.append(additional.group(1))
-            end = additional.end()
-    return {
-        int(value) if len(value) <= 20 else None
-        for value in values
-    }
-
 
 class ConversationConflict(RuntimeError):
     pass
@@ -129,7 +100,7 @@ class SupervisorConversations:
             if snapshot.next:
                 raise ConversationConflict('Resolve the current execution before starting a new turn.')
             data = {'request': request, 'execution_id': execution_id or uuid4().hex, 'thread_id': thread_id}
-            mentioned_ids = _mentioned_project_ids(request) if self._mode == 'real' and project_id is None else set()
+            mentioned_ids = mentioned_project_ids(request) if self._mode == 'real' and project_id is None else set()
             pending = snapshot.values.get('pending_request') or {}
             selecting_for_draft = self._mode == 'real' and pending.get('field') == 'project_id'
             clarifying_project = self._mode == 'real' and pending and project_reply_id(request) is not None
@@ -138,7 +109,7 @@ class SupervisorConversations:
                     mentioned_ids = {identifier}
             if len(mentioned_ids) == 1:
                 mentioned_id = next(iter(mentioned_ids))
-                if mentioned_id is not None and 0 < mentioned_id <= _MAX_PROJECT_ID:
+                if mentioned_id is not None and 0 < mentioned_id <= MAX_PROJECT_ID:
                     project_id = mentioned_id
             # A new ambiguous selection must never fall back to the previous project.
             selecting_project = project_id is not None or bool(mentioned_ids)
@@ -166,10 +137,11 @@ class SupervisorConversations:
             return self._run(data, config, context, data['execution_id'], events, workspace_details=workspace_details)
 
     def _run(self, data, config, context, execution_id, events, *, workspace_details=False):
-        if events is None:
-            return self._graph.invoke(data, config, context=context, durability='sync')
-        return stream_execution(self._graph, data, config, context, execution_id, events,
-                                workspace_details=workspace_details, registry=self._registry)
+        with openrouter_budget():
+            if events is None:
+                return self._graph.invoke(data, config, context=context, durability='sync')
+            return stream_execution(self._graph, data, config, context, execution_id, events,
+                                    workspace_details=workspace_details, registry=self._registry)
 
     def resume(self, thread, user, company_id, *, approval_id, execution_id, approved, events=None,
                workspace_details=False):

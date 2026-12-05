@@ -519,7 +519,7 @@ class ProjectCapabilityWorkflowTests(ProjectCapabilityFixtures, TransactionTestC
                     'raw': AIMessage(content=''),
                 }
 
-        with open_postgres_checkpoints() as store:
+        with open_postgres_checkpoints(setup=True) as store:
             app = SupervisorConversations(
                 self.registry,
                 store,

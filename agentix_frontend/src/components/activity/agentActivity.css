@@ -12,7 +12,7 @@
 
 .dark .aaw-activity { --activity-accent: #b9a9ff; }
 .aaw-heading, .aaw-task-header, .aaw-agent, .aaw-status, .aaw-meta,
-.aaw-progress > div, .aaw-branch-label, .aaw-approval header, .aaw-approval-actions {
+.aaw-progress > div, .aaw-branch-label {
   display: flex;
   align-items: center;
   gap: .45rem;
@@ -33,7 +33,7 @@
   background: color-mix(in srgb, var(--activity-accent) 11%, transparent);
 }
 
-.aaw-empty, .aaw-approval {
+.aaw-empty {
   margin-top: .85rem;
   padding: .85rem;
   border-radius: .85rem;
@@ -84,31 +84,13 @@
 .aaw-details summary { cursor: pointer; color: var(--activity-accent); font-size: .75rem; font-weight: 650; }
 .aaw-details ul { padding: 0; list-style: none; }
 .aaw-details li { margin-top: .4rem; color: var(--activity-muted); font-size: .74rem; }
-.aaw-details pre, .aaw-approval pre {
+.aaw-details pre {
   margin: .5rem 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--activity-ink);
   font: inherit;
   font-size: .74rem;
-}
-.aaw-approval header { color: var(--activity-accent); font-size: .74rem; font-weight: 700; margin-bottom: .45rem; }
-.aaw-approval strong { font-size: .82rem; }
-.aaw-approval-actions { gap: .45rem; margin-top: .65rem; flex-wrap: wrap; }
-.aaw-approval-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: .27rem;
-  padding: .32rem .58rem;
-  border: 1px solid var(--activity-border);
-  border-radius: .45rem;
-  font-size: .74rem;
-  background: hsl(var(--card));
-}
-.aaw-approval-actions button:last-child {
-  color: hsl(var(--card));
-  background: var(--activity-accent);
-  border-color: var(--activity-accent);
 }
 .aaw-activity :is(button, summary):focus-visible {
   outline: 2px solid var(--activity-accent);

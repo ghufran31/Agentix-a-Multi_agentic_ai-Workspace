@@ -96,13 +96,24 @@ Process environment variables take precedence over values loaded from `.env`.
 The backend remains configured to use PostgreSQL.
 
 Apply Django's built-in authentication, Simple JWT blacklist, and app
-migrations, then start the API:
+migrations, then initialize the Supervisor checkpoint storage once:
 
 ```powershell
 cd agentix_backend
 python manage.py migrate
-python manage.py runserver
+python manage.py setup_supervisor_checkpoints
 ```
+
+After setup, run [start_agentix_local.bat](./start_agentix_local.bat) from the
+repository root to start PostgreSQL, Redis in the Ubuntu WSL distro, the
+Django ASGI backend, the Supervisor execution worker, and the React frontend.
+The backend, worker, and frontend open in separate terminal windows. A
+minimized `Agentix Redis Keepalive` window keeps Ubuntu WSL running so Windows
+can continue reaching Redis at `127.0.0.1:6379`; close it along with the other
+Agentix windows to stop the local stack. The frontend is available at
+`http://127.0.0.1:5173/`. Redis must already be installed in WSL, and stopped
+Windows PostgreSQL services may require running the batch file as
+Administrator.
 
 The app migrations create only the business tables implemented from the
 approved schema: companies, workforce, documents, connections, AI agent
@@ -277,27 +288,10 @@ Run the built-in live scenarios with `--scenario all --summary` and use
 
 ### LLM provider selection
 
-The shared factory still defaults to Groq. To opt the future Supervisor into
-OpenRouter, set the following in the ignored repository-root `.env`:
-
-```dotenv
-OPENROUTER_API_KEY=
-SUPERVISOR_LLM_PROVIDER=openrouter
-SUPERVISOR_LLM_MODEL=openrouter/free
-```
-
-Fill in the key locally. Use `SPECIALIST_LLM_PROVIDER` and
-`SPECIALIST_LLM_MODEL` independently if you want to switch specialist agents.
-Each role falls back to its provider's configured model (`GROQ_MODEL_NAME`
-or `OPENROUTER_MODEL_NAME`) when its model is unset. OpenRouter requires a
-`:free` model ID or `openrouter/free` and has no automatic paid fallback.
-`OPENROUTER_TIMEOUT_MS` and `OPENROUTER_MAX_TOKENS` control request limits.
-
-Future graph nodes can call `get_llm(role='supervisor')` from
-`orchestrator.core.llm_factory` and use `structured_llm(model, Schema)` for
-Pydantic parsing. OpenRouter uses a tool call to carry the schema. Groq uses
-its native JSON-schema mode. From `agentix_backend`, run
-`python manage.py test orchestrator.test_llm_factory` for offline verification.
+The shared factory defaults to OpenRouter for generation. Set the key in
+your ignored repository-root `.env`. Existing role and model settings can
+override the default. Groq remains an independent fallback. Gemini embeddings
+keep their existing configuration. See the [OpenRouter integration guide](docs/llm_implementation/02_OPENROUTER.md).
 
 ### Reference
 

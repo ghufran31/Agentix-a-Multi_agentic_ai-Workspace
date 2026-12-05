@@ -1,13 +1,15 @@
 # Centralized LLM gateway
 
 The Supervisor and all specialists use `orchestrator.core.llm_factory` for
-generation. Groq is the default for both roles. RAG still embeds and retrieves
+generation. OpenRouter is the default for both roles. See the
+[OpenRouter migration guide](02_OPENROUTER.md) for current routing and setup.
+RAG still embeds and retrieves
 with Gemini and pgvector, and returns without a generation call if retrieval
 finds no evidence. Gmail draft generation follows the specialist selection.
 
 | Setting | Purpose |
 | --- | --- |
-| `GROQ_API_KEY`, `GROQ_MODEL_NAME` | Default generation credentials and model |
+| `GROQ_API_KEY`, `GROQ_MODEL_NAME` | Independent Groq credentials and model |
 | `SPECIALIST_LLM_PROVIDER`, `SPECIALIST_LLM_MODEL` | Optional specialist override |
 | `SUPERVISOR_LLM_PROVIDER`, `SUPERVISOR_LLM_MODEL` | Optional planning override |
 | `CEREBRAS_API_KEY`, `CEREBRAS_MODEL_NAME` | Optional Cerebras credentials and exact model ID |
@@ -38,7 +40,7 @@ logs report one record per model call, aggregated across stream chunks when
 the provider supplies usage. They exclude prompts, output, credentials and
 response bodies. SDK retries are not counted as separate log records.
 
-## Verification
+## Verification before the OpenRouter migration
 
 - 47 focused gateway, factory, fallback and planner tests passed. Cerebras
   test traffic used a local mock transport for tool calls, Pydantic outputs,

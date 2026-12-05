@@ -24,7 +24,7 @@ from .core.database_capabilities import (
     WORKFORCE_WRITE_CAPABILITIES,
 )
 from .core.llm_factory import PROVIDER_KEYS
-from .core.llm_usage import workflow_metrics
+from .core.llm_usage import capture_usage, summarize_usage, workflow_metrics
 from .core.matching_capabilities import (
     MATCHING_MUTATION_CAPABILITIES,
     MATCHING_READ_CAPABILITIES,
@@ -39,7 +39,9 @@ from .graph.approvals import ApprovalRequest
 from .graph.conversations import SupervisorConversations
 from .graph.events import workspace_presentation, workspace_result
 from .graph.recovery import RETRY_BUDGET, retryable_task_ids
-from .graph.response_intent import count_request
+from .graph.response_intent import STAFFING, SYNTHESIS, count_request
+from .graph.synthesis import deterministic_synthesis, line, prioritize_findings
+from .conversation_titles import title_pending
 from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun, WorkspaceRunEvent
 from .workspace_events import WorkspaceEvent, publish_workspace_event
 
@@ -129,6 +131,7 @@ def enqueue_run(conversation_id, request_id, prompt):
     run = conversation.runs.create(request_id=request_id, prompt=prompt)
     WorkspaceMessage.objects.create(conversation=conversation, client_id=message_id(run, 'user'),
                                     role='user', content=prompt)
+    title_pending(conversation)
     append_event(run, 'run.queued')
     return run, True
 
@@ -328,6 +331,13 @@ def completed_finding(task, *, count_only=False):
         return ('Confirmed the previously recorded Gmail delivery.' if output.get('recovered')
                 else 'Gmail reported that the message was sent.')
     if task.capability == 'matching.save_recommendations' and type(result.get('saved_count')) is int:
+        reused = result.get('reused_count', 0)
+        if reused and result['saved_count']:
+            return (f"Saved {result['saved_count']} new and reused {reused} existing "
+                    f"recommendations for project #{result['project_id']}.")
+        if reused:
+            return (f"Reused {reused} existing recommendations for project "
+                    f"#{result['project_id']}; no new records were written.")
         return f"Saved {result['saved_count']} recommendations for project #{result['project_id']}."
     if task.capability == 'matching.assign_project_member' and 'project_member_id' in result:
         return f"Created team assignment #{result['project_member_id']} for project #{result['project_id']}."
@@ -338,13 +348,71 @@ def completed_finding(task, *, count_only=False):
     return finding or f"{task.capability} returned no displayable result."
 
 
-def summary_sections(summary):
+def final_analysis(summary, *, allow_model=False):
+    if not (SYNTHESIS.search(summary.request) or STAFFING.search(summary.request)):
+        return []
+    sections = deterministic_synthesis(summary)
+    facts = []
+    for task in summary.completed:
+        if task.capability == 'research.search':
+            facts.extend(short_finding(item['claim']) for item in
+                         (task.output.get('summary') or {}).get('findings', [])[:2])
+        elif task.capability == 'project.plan':
+            spec = (task.output.get('structured_output') or {}).get('specification') or {}
+            if description := short_finding(spec.get('description')):
+                facts.append(f'Project proposal: {description}')
+            for risk in spec.get('risks', [])[:1]:
+                facts.append(f"Proposed risk ({risk['impact']} impact): {short_finding(risk['description'])}")
+        elif task.capability == 'project.analyze_existing':
+            proposal = task.output.get('proposal') or {}
+            for risk in (proposal.get('specification') or {}).get('risks', [])[:2]:
+                facts.append(f"Proposed risk ({risk['impact']} impact): {short_finding(risk['description'])}")
+        elif task.capability == 'rag.answer' and task.output.get('status') != 'no_evidence':
+            facts.append(short_finding(task.output.get('answer')))
+    facts = list(dict.fromkeys(filter(None, map(line, facts))))[:6]
+    if not facts:
+        return sections
+    if allow_model and summary.status == 'done' and len(facts) >= 3 and len({task.agent for task in summary.completed}) > 1:
+        facts = prioritize_findings(public_text(summary.request, limit=400), facts)
+    return [*sections, '### Key findings\n\n' + '\n'.join(f'- {fact}' for fact in facts[:3])]
+
+
+def summary_sections(summary, *, allow_model=False):
     count_only = len(summary.plan.tasks) == 1 and count_request(summary.request)
-    displayed = [task for index, task in enumerate(summary.completed)
+    assignments = {}
+    assigned_recommendations = set()
+    for task in summary.completed:
+        if task.capability != 'matching.assign_project_member':
+            continue
+        result = task.output or {}
+        project_id = result.get('project_id')
+        if type(project_id) is not int:
+            continue
+        assignments[project_id] = assignments.get(project_id, 0) + 1
+        if type(result.get('recommendation_id')) is int:
+            assigned_recommendations.add(result['recommendation_id'])
+    completed = [
+        task for task in summary.completed
+        if task.capability != 'matching.assign_project_member'
+        and not (
+            task.capability == 'matching.update_recommendation_status'
+            and ((task.output or {}).get('recommendation') or {}).get('id') in assigned_recommendations
+        )
+    ]
+    displayed = [task for index, task in enumerate(completed)
                  if index < 4 or task.capability == 'research.search']
-    sections = [completed_finding(task, count_only=count_only) for task in displayed]
-    if len(summary.completed) > len(displayed):
-        sections.append(f"{len(summary.completed) - len(displayed)} other tasks completed.")
+    sections = final_analysis(summary, allow_model=allow_model)
+    active_lookups = {task.task_id for task in summary.plan.tasks
+                      if task.capability == 'database.list_projects' and task.inputs.get('status') == 'active'}
+    sections.extend(
+        f"Total active projects: {task.output['total']}."
+        if count_only and task.task_id in active_lookups else completed_finding(task, count_only=count_only)
+        for task in displayed
+    )
+    for project_id, count in sorted(assignments.items()):
+        sections.append(f"Assigned {count} employee{'s' if count != 1 else ''} to project #{project_id}.")
+    if len(completed) > len(displayed):
+        sections.append(f"{len(completed) - len(displayed)} other tasks completed.")
     for tasks, label in ((summary.failed, 'Failed'), (summary.blocked, 'Blocked')):
         if tasks:
             reasons = [f"{task.capability} ({task.error.code.replace('_', ' ')})" for task in tasks[:3]]
@@ -362,7 +430,7 @@ def summary_sections(summary):
 
 
 def stream_summary(run, summary):
-    sections = [public_text(section, limit=32000) for section in summary_sections(summary)]
+    sections = [public_text(section, limit=32000) for section in summary_sections(summary, allow_model=True)]
     response = '\n\n'.join(section for section in sections if section) or 'No task results were available.'
     for chunk in re.findall(r'\S+(?:\s+\S+){0,23}\s*', response):
         if WorkspaceRun.objects.filter(pk=run.pk, cancel_requested=True).exists():
@@ -503,7 +571,13 @@ def execute_claimed_run(run):
                    entity_choices=public_presentation(choices) if choices else None, metrics=metrics,
                    suggested_actions=state.get('suggested_actions'))
             return
-        text = stream_summary(run, summary)
+        with capture_usage() as synthesis_usage:
+            text = stream_summary(run, summary)
+        if synthesis_usage:
+            metrics = workflow_metrics(
+                state, duration_ms=(timezone.now() - run.created_at).total_seconds() * 1000,
+                additional_usage=summarize_usage(synthesis_usage, {}),
+            )
         retry = retryable_task_ids(state)
         if summary.status == 'failed':
             finish(run, WorkspaceRun.Status.FAILED, text, code='execution_failed', retry_task_ids=retry,

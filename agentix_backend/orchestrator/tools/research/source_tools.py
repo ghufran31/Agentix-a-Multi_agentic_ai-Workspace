@@ -34,6 +34,8 @@ def research_markdown(summary, sources):
     """Build links only from observed sources, never from model-authored Markdown."""
     def plain(value):
         value = re.sub(r'<think\b[^>]*>.*?(?:</think>|$)', '', value, flags=re.I | re.S)
+        value = re.sub(r'\[([^\]\n]+)\]\([^\n)]*\)', r'\1', value)
+        value = re.sub(r'(?i)\b(?:https?://|www\.)[^\s<>()]+', '', value)
         return ' '.join(value.split()).translate(str.maketrans('[]<>', '［］‹›'))
 
     references = {}

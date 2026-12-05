@@ -123,7 +123,7 @@ class DatabaseAgentTests(TestCase):
         from django.test.utils import override_settings
         get_llm.cache_clear()
         with override_settings(GROQ_API_KEY='test-key'):
-            get_llm('test-model')
+            get_llm('test-model', provider='groq')
         chat_groq.assert_called_once()
         self.assertEqual(chat_groq.call_args.kwargs['max_tokens'], 16384)
 

@@ -58,6 +58,7 @@ class CerebrasGatewayTests(SimpleTestCase):
         self.assertEqual(result.answer, 'private-result')
         self.assertIn('provider=cerebras model=mock-model', metrics.output[0])
         self.assertIn('total_tokens=6', metrics.output[0])
+        self.assertIn('finish_reason=tool_calls', metrics.output[0])
         self.assertNotIn('private-', metrics.output[0])
         self.assertNotIn('mock-key', metrics.output[0])
 

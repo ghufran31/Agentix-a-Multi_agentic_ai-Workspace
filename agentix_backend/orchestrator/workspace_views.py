@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from companies.models import CompanyUser
 
 from .core.permissions import WRITER_ROLES
+from .conversation_titles import DEFAULT_TITLE, title_pending
 from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun
 from .workspace_runs import ACTIVE, RunConflict, change_run, enqueue_run
 
@@ -29,7 +30,7 @@ class RunAction(serializers.Serializer):
 
 
 class ConversationSerializer(serializers.ModelSerializer):
-    title = serializers.CharField(max_length=160, required=False, default='New chat')
+    title = serializers.CharField(max_length=160, required=False, default=DEFAULT_TITLE)
 
     class Meta:
         model = WorkspaceConversation
@@ -79,7 +80,8 @@ class ConversationList(CompanyScope, generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         self.conversations()
-        serializer.save(company_id=self.kwargs['company_id'], user=self.request.user)
+        serializer.save(company_id=self.kwargs['company_id'], user=self.request.user,
+                        title_is_manual=serializer.validated_data['title'] != DEFAULT_TITLE)
 
 
 class ConversationDetail(CompanyScope, generics.RetrieveUpdateDestroyAPIView):
@@ -87,7 +89,16 @@ class ConversationDetail(CompanyScope, generics.RetrieveUpdateDestroyAPIView):
     http_method_names = ['get', 'patch', 'delete', 'head', 'options']
 
     def get_queryset(self):
-        return self.conversations()
+        queryset = self.conversations()
+        return queryset.select_for_update() if self.request.method == 'PATCH' else queryset
+
+    @transaction.atomic
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        if 'title' in serializer.validated_data:
+            serializer.save(title_is_manual=True)
 
     @transaction.atomic
     def destroy(self, request, *args, **kwargs):
@@ -112,7 +123,8 @@ class RunList(CompanyScope, generics.GenericAPIView):
             return Response({'detail': str(exc)}, status=409)
         except WorkspaceConversation.DoesNotExist:
             return Response(status=404)
-        return Response({'run_id': str(run.pk), 'status': run.status}, status=202 if created else 200)
+        return Response({'run_id': str(run.pk), 'status': run.status, 'conversation_title': run.conversation.title},
+                        status=202 if created else 200)
 
 
 class RunDetail(CompanyScope, generics.GenericAPIView):
@@ -167,5 +179,7 @@ class MessageList(CompanyScope, generics.ListCreateAPIView):
         message, created = conversation.messages.get_or_create(client_id=data['client_id'], defaults=data)
         if not created and (message.role, message.content) != (data['role'], data['content']):
             return Response({'detail': 'Message ID already exists with different content.'}, status=status.HTTP_409_CONFLICT)
+        if created and message.role == WorkspaceMessage.Role.USER:
+            title_pending(conversation)
         return Response(self.get_serializer(message).data,
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)

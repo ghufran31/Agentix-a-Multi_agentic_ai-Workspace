@@ -85,7 +85,9 @@ def _output(result):
         ranking = data['structured_output']
         return {'candidates': ranking['candidates'], 'ranked_count': ranking['metadata']['ranked_count']}
     if result.capability == 'matching.save_recommendations':
-        return {key: data[key] for key in ('project_id', 'recommendation_ids', 'saved_count')}
+        return {key: data[key] for key in (
+            'project_id', 'recommendation_ids', 'saved_count', 'reused_count',
+        ) if key in data}
     if result.capability == 'matching.list_recommendations':
         return data
     if result.capability == 'matching.update_recommendation_status':

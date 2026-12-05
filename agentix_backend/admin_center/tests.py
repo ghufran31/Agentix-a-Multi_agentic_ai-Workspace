@@ -189,6 +189,20 @@ class AdminIndexCustomizationTests(TestCase):
         self.assertIn('/admin/login/', response.url)
 
 
+class AdminStaticAssetTests(SimpleTestCase):
+    def test_admin_css_javascript_and_custom_css_are_served(self):
+        assets = (
+            ('admin/css/base.css', 'text/css'),
+            ('admin/js/core.js', 'text/javascript'),
+            ('admin_center/css/admin.css', 'text/css'),
+        )
+        for asset, expected_type in assets:
+            with self.subTest(asset=asset):
+                response = self.client.get(f'/static/{asset}')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response['Content-Type'].split(';')[0], expected_type)
+
+
 class FeatureFlagSettingsTests(SimpleTestCase):
     def test_customization_flag_enabled_by_default(self):
         from django.conf import settings

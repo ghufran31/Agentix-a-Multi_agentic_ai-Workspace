@@ -184,8 +184,10 @@ class MatchingCapabilityWorkflowTests(TransactionTestCase):
 
     @patch.dict('os.environ', {'AGENTIX_CHECKPOINT_DSN': ''})
     def test_checkpoint_followups_save_show_and_assign_ranked_employees(self):
+        self.project.name = 'Customer Portal Frontend'
+        self.project.save(update_fields=['name'])
         profile_fields = model_to_dict(self.employee.ai_profile, exclude=['id', 'employee'])
-        for index in (2, 3):
+        for index in range(2, 6):
             employee = Employee.objects.create(
                 department=self.department, employee_code=f'MATCH-00{index}',
                 first_name=f'Fixture {index}', last_name='Engineer',
@@ -193,13 +195,6 @@ class MatchingCapabilityWorkflowTests(TransactionTestCase):
             EmployeeAIProfile.objects.create(employee=employee, **profile_fields)
             EmployeeSkill.objects.create(employee=employee, skill=self.skill, proficiency=4, years_experience=3)
         planner = Mock()
-        planner.invoke.return_value = {'parsed': {
-            'outcome': 'plan', 'response': 'Rank employees.',
-            'plan': {'goal': 'Rank employees', 'tasks': [{
-                'task_id': 'lookup', 'description': 'Rank candidates.', 'capability': 'matching.rank',
-                'inputs': {'project_id': self.project.pk},
-            }]},
-        }}
 
         def service_for(store):
             return SupervisorConversations(
@@ -211,31 +206,49 @@ class MatchingCapabilityWorkflowTests(TransactionTestCase):
         with open_postgres_checkpoints(setup=True) as store:
             service = service_for(store)
             thread = service.create_thread(*caller)
-            state = service.turn(thread, *caller, f'Rank employees for project #{self.project.pk}.')
-        candidates = state['results']['lookup'].output['structured_output']['candidates']
-        self.assertEqual(len(candidates), 3)
+            state = service.turn(
+                thread, *caller,
+                'Find the top 5 most suitable employees for the Customer Portal Frontend project',
+            )
+        rank_task, = state['plan'].tasks
+        self.assertEqual(rank_task.capability, 'matching.rank')
+        candidates = state['results'][rank_task.task_id].output['structured_output']['candidates']
+        self.assertEqual(rank_task.inputs['project_id'], self.project.pk)
+        self.assertEqual(len(candidates), 5)
         self.assertEqual(candidates[0]['department_name'], 'Engineering')
 
-        with open_postgres_checkpoints() as store:
+        with open_postgres_checkpoints(setup=True) as store:
             service = service_for(store)
-            state = service.turn(thread, *caller, 'ok save that', execution_id='contextual-save')
+            staffing = service.turn(thread, *caller, 'What are the staffing risks for these recommended employees?')
+            self.assertIn('5 of 5 ranked candidates', staffing['final_response'])
+            self.assertIn('Recorded workload: 20.00', staffing['final_response'])
+            self.assertFalse(staffing['results'])
+            state = service.turn(
+                thread, *caller, 'Save these five recommendations for this project',
+                execution_id='contextual-save',
+            )
             self.assertFalse(Recommendation.objects.exists())
+            self.assertEqual([task.capability for task in state['plan'].tasks], ['matching.save_recommendations'])
             self.assertEqual(state['pending_approvals'][0]['capability'], 'matching.save_recommendations')
             completed = service.resume(
                 thread, *caller, approval_id=state['pending_approvals'][0]['approval_id'],
                 execution_id='contextual-save', approved=True,
             )
-            self.assertEqual(completed['results']['save_recommendations'].output['saved_count'], 3)
-            repeated = service.turn(thread, *caller, 'ok save that')
+            self.assertEqual(completed['results']['save_recommendations'].output['saved_count'], 5)
+            repeated = service.turn(thread, *caller, 'Please store the 5 ranked employees for my project.')
             self.assertIn('already saved', repeated['final_response'])
-            self.assertEqual(Recommendation.objects.count(), 3)
+            self.assertEqual(Recommendation.objects.count(), 5)
 
         with open_postgres_checkpoints() as store:
             service = service_for(store)
             state = service.turn(thread, *caller, 'show the second employee')
             self.assertEqual(state['results']['employee_details'].output['employee']['id'],
                              candidates[1]['employee_id'])
-            state = service.turn(thread, *caller, 'assign the first three', execution_id='contextual-assign')
+            state = service.turn(
+                thread, *caller,
+                'Assign the top three recommended employees to this project.',
+                execution_id='contextual-assign',
+            )
             self.assertFalse(ProjectMember.objects.exists())
             approvals = []
             while state['pending_approvals']:
@@ -249,8 +262,117 @@ class MatchingCapabilityWorkflowTests(TransactionTestCase):
         self.assertEqual(approvals.count('matching.update_recommendation_status'), 3)
         self.assertEqual(approvals.count('matching.assign_project_member'), 3)
         self.assertEqual(set(ProjectMember.objects.values_list('employee_id', flat=True)),
-                         {row['employee_id'] for row in candidates})
-        planner.invoke.assert_called_once()
+                         {row['employee_id'] for row in candidates[:3]})
+        with open_postgres_checkpoints() as store:
+            service = service_for(store)
+            for request in (
+                'Assign those same three employees to this project again',
+                'Please reassign the same team members.',
+            ):
+                repeated = service.turn(thread, *caller, request)
+                self.assertIn('All 3 employees are already assigned', repeated['final_response'])
+                self.assertFalse(repeated['results'])
+                self.assertFalse(repeated['pending_approvals'])
+            self.assertEqual(ProjectMember.objects.count(), 3)
+        planner.invoke.assert_not_called()
+
+    @patch.dict('os.environ', {'AGENTIX_CHECKPOINT_DSN': ''})
+    def test_explicit_employee_and_project_names_reuse_approved_recommendations(self):
+        recommendation = Recommendation.objects.create(
+            project=self.project,
+            employee=self.employee,
+            score=Decimal('0.85000'),
+            rank=1,
+            status='approved',
+        )
+        planner = Mock()
+        caller = (self.owner, self.company.pk)
+        with open_postgres_checkpoints(setup=True) as store:
+            service = SupervisorConversations(
+                self.registry, store, mode='real', planner=planner,
+                grants=lambda _: (self.all_capabilities, self.permissions),
+            )
+            thread = service.create_thread(*caller)
+            state = service.turn(
+                thread, *caller,
+                f'Assign {self.employee.first_name} {self.employee.last_name} to the {self.project.name}.',
+                execution_id='explicit-name-assignment',
+            )
+            task, = state['plan'].tasks
+            self.assertEqual(task.capability, 'matching.assign_project_member')
+            self.assertEqual(task.inputs['project_id'], self.project.pk)
+            self.assertEqual(task.inputs['recommendation_id'], recommendation.pk)
+            self.assertEqual(len(state['pending_approvals']), 1)
+            self.assertEqual(
+                state['pending_approvals'][0]['capability'],
+                'matching.assign_project_member',
+            )
+            self.assertFalse(ProjectMember.objects.exists())
+            completed = service.resume(
+                thread, *caller,
+                approval_id=state['pending_approvals'][0]['approval_id'],
+                execution_id='explicit-name-assignment',
+                approved=True,
+            )
+            self.assertEqual(
+                completed['results']['assign_employee'].output['employee_id'],
+                self.employee.pk,
+            )
+            self.assertEqual(ProjectMember.objects.count(), 1)
+            duplicate = service.turn(
+                thread, *caller,
+                f'Assign {self.employee.first_name} {self.employee.last_name} to the {self.project.name}.',
+            )
+        self.assertEqual(duplicate['decision'].outcome, 'direct_response')
+        self.assertIn('already assigned', duplicate['final_response'])
+        self.assertEqual(ProjectMember.objects.count(), 1)
+        planner.invoke.assert_not_called()
+
+    @patch.dict('os.environ', {'AGENTIX_CHECKPOINT_DSN': ''})
+    def test_multiple_named_employees_and_saved_top_team_without_a_checkpoint_ranking(self):
+        first = self.employee
+        second = Employee.objects.create(
+            department=self.department, employee_code='MATCH-MULTI',
+            first_name='Samira', last_name='Singh',
+        )
+        EmployeeAIProfile.objects.create(
+            employee=second, **model_to_dict(first.ai_profile, exclude=['id', 'employee']),
+        )
+        EmployeeSkill.objects.create(employee=second, skill=self.skill, proficiency=4, years_experience=3)
+        for rank, employee in enumerate((first, second), 1):
+            Recommendation.objects.create(project=self.project, employee=employee,
+                                          score=Decimal('0.85'), rank=rank, status='approved')
+        planner = Mock()
+        caller = (self.owner, self.company.pk)
+        explicit = f'Assign {first.first_name} {first.last_name} and Samira Singh to {self.project.name}.'
+        with open_postgres_checkpoints(setup=True) as store:
+            service = SupervisorConversations(
+                self.registry, store, mode='real', planner=planner,
+                grants=lambda _: (self.all_capabilities, self.permissions),
+            )
+            thread = service.create_thread(*caller)
+            state = service.turn(thread, *caller, f'Assign the top two recommended employees to this project.',
+                                 project_id=self.project.pk, execution_id='saved-team')
+            self.assertEqual(len(state['plan'].tasks), 2)
+            self.assertFalse(ProjectMember.objects.exists())
+            state = service.resume(thread, *caller, approval_id=state['pending_approvals'][0]['approval_id'],
+                                   execution_id='saved-team', approved=False)
+            if state['pending_approvals']:
+                state = service.resume(thread, *caller, approval_id=state['pending_approvals'][0]['approval_id'],
+                                       execution_id='saved-team', approved=False)
+            self.assertFalse(ProjectMember.objects.exists())
+            state = service.turn(thread, *caller, explicit, execution_id='explicit-team')
+            self.assertEqual(len(state['plan'].tasks), 2)
+            self.assertFalse(ProjectMember.objects.exists())
+            for _ in range(2):
+                approval, = state['pending_approvals']
+                state = service.resume(thread, *caller, approval_id=approval['approval_id'],
+                                       execution_id='explicit-team', approved=True)
+            self.assertEqual(set(ProjectMember.objects.values_list('employee_id', flat=True)), {first.pk, second.pk})
+            again = service.turn(thread, *caller, explicit)
+            self.assertEqual(again['decision'].outcome, 'direct_response')
+            self.assertEqual(ProjectMember.objects.count(), 2)
+        planner.invoke.assert_not_called()
 
     def dispatch_approved(self, capability, values, *, context=None):
         context = context or self.context(capability=capability)
@@ -357,10 +479,21 @@ class MatchingCapabilityWorkflowTests(TransactionTestCase):
             Decimal(str(ranked['candidates'][0]['model_score'])).quantize(Decimal('0.00001')),
         )
         self.assertEqual(saved.reason, ranked['candidates'][0]['explanation'])
-        self.assertEqual(
-            DatabaseMutationReceipt.objects.get(capability='matching.save_recommendations').status,
-            DatabaseMutationReceipt.Status.COMMITTED,
+        reused, _ = self.dispatch_approved(
+            'matching.save_recommendations',
+            {'ranking': ranked},
         )
+        self.assertEqual(reused['saved_count'], 0)
+        self.assertEqual(reused['reused_count'], 1)
+        self.assertEqual(reused['recommendation_ids'], [saved.pk])
+        self.assertEqual(Recommendation.objects.filter(project=self.project).count(), 1)
+        receipts = DatabaseMutationReceipt.objects.filter(
+            capability='matching.save_recommendations',
+        )
+        self.assertEqual(receipts.count(), 2)
+        self.assertFalse(receipts.exclude(
+            status=DatabaseMutationReceipt.Status.COMMITTED,
+        ).exists())
 
     def test_saved_records_status_approved_assignment_removal_and_retry(self):
         service, thread, state = self.plan_rank_then_save()

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, Exists, F, OuterRef, Q
 
 from agents.models import AIAgent
 from agents.serializers import AIAgentSerializer
@@ -179,6 +179,20 @@ def _employee_record(employee):
     }
 
 
+def _employee_ranking_record(employee, rank):
+    profile = getattr(employee, 'ai_profile', None)
+    return {
+        **_employee_record(employee),
+        'employee_name': f'{employee.first_name} {employee.last_name}',
+        'rank': rank,
+        'job_title': profile.job_title if profile else None,
+        'experience_years': _decimal(profile.experience_years) if profile else None,
+        'performance_score': _decimal(profile.performance_score) if profile else None,
+        'availability_status': profile.availability_status if profile else None,
+        'current_workload': _decimal(profile.current_workload) if profile else None,
+    }
+
+
 def _profile_record(profile):
     return {
         'id': profile.pk,
@@ -296,7 +310,14 @@ def _execute(capability, inputs, scope):
         if inputs.search:
             query = query.filter(Q(name__icontains=inputs.search) | Q(description__icontains=inputs.search))
         if inputs.status:
-            query = query.filter(status__iexact=inputs.status)
+            status = inputs.status.strip()
+            if status.casefold() in {'active', 'ongoing', 'in progress', 'in_progress', 'in-progress'}:
+                query = query.filter(
+                    Q(status__iexact='active') | Q(status__iexact='ongoing') | Q(status__iexact='in_progress')
+                    | Q(status__iexact='in progress') | Q(status__iexact='in-progress')
+                )
+            else:
+                query = query.filter(status__iexact=status)
         total = query.count()
         records = list(query.order_by('id')[inputs.offset:inputs.offset + inputs.limit])
         return {
@@ -335,23 +356,23 @@ def _execute(capability, inputs, scope):
                 | Q(employee_code__icontains=inputs.search)
             )
         if inputs.skill:
-            query = query.filter(
-                skill_assignments__skill__company=company,
-                skill_assignments__skill__name__icontains=inputs.skill,
-            ).distinct()
+            query = query.filter(Exists(EmployeeSkill.objects.filter(
+                employee_id=OuterRef('pk'), skill__company=company, skill__name__icontains=inputs.skill,
+            )))
         ordering = ['id']
         if inputs.order_by:
             metric = f'ai_profile__{inputs.order_by}'
-            if inputs.skill:
-                # Use EXISTS-style membership before ordering projection, so
-                # DISTINCT stays on employee IDs even with several skill hits.
-                query = _employee_scope(company).filter(pk__in=query.values('pk'))
+            query = query.select_related('ai_profile')
             query = query.filter(**{f'{metric}__isnull': False})
             ordering.insert(0, F(metric).desc())
         total = query.count()
         records = list(query.order_by(*ordering)[inputs.offset:inputs.offset + inputs.limit])
         return {
-            'employees': [_employee_record(item) for item in records],
+            'employees': [
+                _employee_ranking_record(item, inputs.offset + index + 1)
+                if inputs.order_by else _employee_record(item)
+                for index, item in enumerate(records)
+            ],
             'total': total, 'limit': inputs.limit, 'offset': inputs.offset,
             'order_by': inputs.order_by,
         }

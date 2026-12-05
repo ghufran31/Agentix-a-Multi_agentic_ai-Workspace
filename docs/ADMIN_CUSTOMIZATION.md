@@ -119,9 +119,12 @@ Visual direction:
 ## Static files and templates
 
 With `APP_DIRS` enabled, Django loads `admin_center/templates/admin/` when
-the customization flag is on. Static files are served from
-`admin_center/static/admin_center/` during `runserver`. No extra packages
-are required.
+the customization flag is on. In local `DEBUG` mode, the URL configuration
+serves static files through Django's staticfiles finders, including when the
+ASGI app is run with Uvicorn; `STATIC_ROOT` and `collectstatic` are not needed
+for this local path. This includes the files under
+`admin_center/static/admin_center/`. Production uses its separate settings,
+`STATIC_ROOT`, WhiteNoise middleware, and the startup `collectstatic` step.
 
 ## Adding another model to Django Admin
 

@@ -2,9 +2,11 @@ import { Component, lazy, Suspense, useEffect, useRef, useState } from "react"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
 import { api, tokenStorage } from "@/lib/axios"
 import { conversationPath, historyPage, mergeMessages } from "./conversationApi"
+import { withConversationTitle } from "./conversationSidebar.js"
 import { useActiveCompany } from "@/api/companies"
 import { useAuthStore } from "@/stores/authStore"
-import { AgentActivity, ApprovalCard } from "@/components/activity/AgentActivity"
+import { AgentActivity } from "@/components/activity/AgentActivity"
+import { ApprovalCard } from "@/components/activity/ApprovalCard"
 import { Workspace } from "./Workspace"
 import { agents, applyEvent, demoPrompt, initialRun } from "./execution.js"
 import { startMockRun } from "./mockAdapter.js"
@@ -47,6 +49,7 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
   const [selectedAgent, setSelectedAgent] = useState(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [approvalSubmission, setApprovalSubmission] = useState(null)
   const [connection, setConnection] = useState({ status: "connecting" })
   const lock = useRef(false)
   const controller = useRef()
@@ -157,7 +160,7 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
     if (!prompt || !ready || (!demo && isLiveActive(run))) return false
     return perform(async () => {
       if (!demo) {
-        const conversation = selected || await create(prompt.slice(0, 70))
+        const conversation = selected || await create()
         const { id } = conversation
         if (unconfirmed.current?.id !== id || unconfirmed.current.prompt !== prompt) {
           unconfirmed.current = { id, prompt, requestId: crypto.randomUUID() }
@@ -167,6 +170,11 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
         })
         unconfirmed.current = null
         if (!mounted.current) return
+        if (data.conversation_title && conversation.title !== data.conversation_title) {
+          queryClient.setQueryData(scope, previous => withConversationTitle(previous, id, data.conversation_title))
+          setChoice(current => current?.id === id ? { ...current, title: data.conversation_title } : current)
+          void queryClient.invalidateQueries({ queryKey: scope, exact: true })
+        }
         setRuns(items => items[id]?.id === data.run_id ? items
           : ({ ...items, [id]: { ...initialRun, id: data.run_id, status: data.status } }))
         void queryClient.invalidateQueries({ queryKey: [...scope, id, "messages"] })
@@ -215,8 +223,17 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
   const agentProps = { agents, run, selectedAgent, onSelectAgent: setSelectedAgent }
   const approvalControls = {
     approvalBusy: busy || !ready || (!demo && run.status !== "waiting"),
-    onApproval: (id, decision) => demo ? controller.current?.resolve(id, decision)
-      : control(decision === "approved" ? "approve" : "reject", id),
+    approvalSubmission,
+    onApproval: async (id, decision) => {
+      if (demo) return controller.current?.resolve(id, decision)
+      if (lock.current || !canControlRun(run, decision === "approved" ? "approve" : "reject", id)) return
+      setApprovalSubmission({ id, decision })
+      try {
+        await control(decision === "approved" ? "approve" : "reject", id)
+      } finally {
+        if (mounted.current) setApprovalSubmission(null)
+      }
+    },
   }
   return <Workspace
     demo={demo}
@@ -234,6 +251,7 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
     onRenameConversation={(row, title) => perform(async () => {
       const data = demo ? { ...row, title } : (await api.patch(conversationPath(companyId, row.id), { title })).data
       if (demo) setDemoRows(rows => rows.map(item => item.id === row.id ? data : item))
+      else queryClient.setQueryData(scope, previous => withConversationTitle(previous, row.id, data.title))
       if (row.id === activeId && mounted.current) setChoice(data)
       await queryClient.invalidateQueries({ queryKey: scope, exact: true })
     })}
@@ -255,8 +273,8 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
     onRestartDemo={() => send(demoPrompt, true)}
     run={run}
     office={(layout) => <OfficeBoundary><Suspense fallback={<p role="status">Loading the 3D office…</p>}><LivingOffice embedded demo={demo} {...agentProps} {...layout} /></Suspense></OfficeBoundary>}
-    approvalReview={!demo && run.approval?.status === "pending" &&
-      <ApprovalCard approval={run.approval} demo={false} showRaw={false} {...approvalControls} />}
+    approvalReview={!demo && run.approval &&
+      <ApprovalCard approval={run.approval} demo={false} agentId={run.tasks.find(task => task.id === run.approval.taskId)?.agentId} {...approvalControls} />}
     activity={<AgentActivity {...agentProps} demo={demo} {...approvalControls} />}
   />
 }

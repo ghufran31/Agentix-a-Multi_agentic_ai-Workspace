@@ -1,10 +1,13 @@
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from unittest.mock import Mock
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import SimpleTestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 from langchain_core.messages import AIMessage
 from pydantic import ValidationError
 
@@ -142,8 +145,25 @@ class DatabaseCapabilityFixtures(TransactionTestCase):
 
 
 class DatabaseCapabilityCrudTests(DatabaseCapabilityFixtures):
+    def test_employee_skill_search_preserves_ranked_counts_with_multiple_matches(self):
+        other_skill = Skill.objects.create(company=self.company, name='Python tooling')
+        for skill in (self.skill, other_skill):
+            EmployeeSkill.objects.create(employee=self.employee, skill=skill, proficiency=4)
+        EmployeeAIProfile.objects.create(employee=self.employee, performance_score=Decimal('80'))
+        for order_by in (None, 'performance_score'):
+            with self.subTest(order_by=order_by), CaptureQueriesContext(connection) as queries:
+                _, result, _, _, _ = self.dispatch(
+                    'database.list_employees', {'skill': 'Python', 'order_by': order_by},
+                )
+            self.assertEqual((result['total'], len(result['employees'])), (1, 1))
+            self.assertTrue(any('EXISTS' in query['sql'].upper() for query in queries.captured_queries))
+
     def test_project_list_retrieve_update_delete_preserves_receipt(self):
-        project = Project.objects.create(company=self.company, name='Atlas')
+        project = Project.objects.create(
+            company=self.company, name='Atlas', description='Synthetic project description.',
+            status='active', priority='high', start_date=date(2027, 1, 15),
+            deadline=date(2027, 3, 30),
+        )
         requirement = ProjectRequirement.objects.create(
             project=project, requirement='Build the research dashboard.',
         )
@@ -169,6 +189,12 @@ class DatabaseCapabilityCrudTests(DatabaseCapabilityFixtures):
         self.assertEqual(listed['total'], 1)
         self.assertEqual(listed['projects'][0]['requirement_count'], 1)
         self.assertEqual(listed['projects'][0]['member_count'], 1)
+        project_summary = listed['projects'][0]
+        self.assertEqual(project_summary['description'], 'Synthetic project description.')
+        self.assertEqual(project_summary['status'], 'active')
+        self.assertEqual(project_summary['priority'], 'high')
+        self.assertEqual(project_summary['start_date'], '2027-01-15')
+        self.assertEqual(project_summary['deadline'], '2027-03-30')
 
         _, retrieved, _, _, _ = self.dispatch(
             'database.get_project', {'project_id': project.pk},
@@ -192,6 +218,46 @@ class DatabaseCapabilityCrudTests(DatabaseCapabilityFixtures):
         self.assertFalse(Recommendation.objects.filter(pk=recommendation.pk).exists())
         receipt.refresh_from_db()
         self.assertIsNone(receipt.project_id)
+
+    def test_employee_ranking_returns_profile_fields_without_n_plus_one_queries(self):
+        employees = [self.employee]
+        for index in range(1, 5):
+            employees.append(Employee.objects.create(
+                department=self.department,
+                employee_code=f'RANK-{index}',
+                first_name=f'Employee{index}',
+                last_name='Fixture',
+            ))
+        for index, employee in enumerate(employees):
+            EmployeeAIProfile.objects.create(
+                employee=employee,
+                job_title=f'Role {index}',
+                experience_years=Decimal(index + 1),
+                performance_score=Decimal(80 + index),
+                availability_status='partially_available',
+                current_workload=Decimal(10 + index),
+            )
+
+        with CaptureQueriesContext(connection) as one_employee:
+            _, one_result, _, _, _ = self.dispatch(
+                'database.list_employees', {'order_by': 'performance_score', 'limit': 1},
+            )
+        with CaptureQueriesContext(connection) as five_employees:
+            _, result, _, _, _ = self.dispatch(
+                'database.list_employees', {'order_by': 'performance_score', 'limit': 5},
+            )
+
+        self.assertEqual(len(one_employee), len(five_employees))
+        rows = result['employees']
+        self.assertEqual([row['rank'] for row in rows], [1, 2, 3, 4, 5])
+        self.assertEqual(rows[0]['employee_name'], 'Employee4 Fixture')
+        self.assertEqual(rows[0]['department_name'], self.department.name)
+        self.assertEqual(rows[0]['job_title'], 'Role 4')
+        self.assertEqual(rows[0]['experience_years'], '5.00')
+        self.assertEqual(rows[0]['performance_score'], '84.00')
+        self.assertEqual(rows[0]['availability_status'], 'partially_available')
+        self.assertEqual(rows[0]['current_workload'], '14.00')
+        self.assertEqual(one_result['employees'][0]['rank'], 1)
 
     def test_employee_profile_skill_and_department_crud(self):
         _, department, _, _, _ = self.dispatch(

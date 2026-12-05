@@ -9,10 +9,11 @@ from langchain_core.messages import AIMessage
 from companies.models import Company, CompanyUser
 from integrations.google_oauth import GMAIL_READ
 from workforce.models import Department, Employee
+from .core.agent_registry import specialist_registry
 from .graph.checkpoints import memory_checkpoints
 from .graph.conversations import SupervisorConversations
-from .models import WorkspaceConversation
-from .workspace_runs import claim_next_run, enqueue_run, execute_claimed_run
+from .models import WorkspaceConversation, WorkspaceRun
+from .workspace_runs import claim_next_run, enqueue_run, execute_claimed_run, workspace_grants
 
 
 @override_settings(CHANNEL_LAYERS={'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}})
@@ -81,6 +82,51 @@ class WorkspaceReadSpecialistTests(TransactionTestCase):
         self.assertEqual(len(delivered['result']['departments']), 1)
         self.assertTrue(delivered['presentation']['count_only'])
         self.assertEqual(self.chat.messages.get(role='assistant').content, 'Total departments: 3.')
+
+    def test_conversation_intents_complete_workspace_worker_run_without_planning(self):
+        requests = (
+            (
+                'Hello! What can you do for my company? Explain your available capabilities briefly.',
+                'capability_question',
+                'employee',
+            ),
+            ('Hellow, can you help me manage my employees?', 'capability_question', 'employee'),
+            ('Hellow!', 'general_conversation', 'company workspace'),
+        )
+        for index, (prompt, expected_intent, response_phrase) in enumerate(requests):
+            with self.subTest(prompt=prompt):
+                chat = WorkspaceConversation.objects.create(
+                    user=self.owner, company=self.company, title=f'Capabilities {index}',
+                )
+                run, _ = enqueue_run(chat.pk, uuid4(), prompt)
+                store = memory_checkpoints()
+                with (
+                    patch('orchestrator.workspace_runs.open_postgres_checkpoints',
+                          return_value=nullcontext(store)),
+                    patch('orchestrator.graph.planner.get_llm') as provider,
+                ):
+                    execute_claimed_run(claim_next_run())
+                provider.assert_not_called()
+                run.refresh_from_db()
+                self.assertEqual(run.status, WorkspaceRun.Status.COMPLETED)
+                decision = run.events.get(event_type='planner_decision')
+                self.assertEqual(decision.data['status'], 'direct_response')
+                self.assertIsNone(decision.data['error_code'])
+                self.assertEqual(decision.data['metrics']['llm_calls'], 0)
+                response = chat.messages.get(role='assistant').content
+                self.assertNotIn('couldn’t identify an authorized action', response)
+                self.assertIn(response_phrase, response.casefold())
+                self.assertTrue(run.events.filter(event_type='run.completed').exists())
+                self.assertFalse(run.events.filter(event_type='run.failed').exists())
+                service = SupervisorConversations(
+                    specialist_registry(), store, mode='real', grants=workspace_grants,
+                )
+                thread = service.create_thread(
+                    chat.user, chat.company_id, identifier='workspace-' + chat.pk.hex,
+                )
+                state = service.inspect(thread, chat.user, chat.company_id)
+                self.assertEqual(state['metadata']['intent'], expected_intent)
+                self.assertEqual(state['decision'].outcome, 'direct_response')
 
     def test_entity_choices_are_replayed_with_the_assistant_message(self):
         dept = Department.objects.create(company=self.company, name='Fixture department')

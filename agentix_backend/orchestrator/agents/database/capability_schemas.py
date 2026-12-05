@@ -286,8 +286,18 @@ class EmployeeRecord(Contract):
     created_at: str
 
 
+class EmployeeRankingRecord(EmployeeRecord):
+    employee_name: str
+    rank: int
+    job_title: str | None
+    experience_years: str | None
+    performance_score: str | None
+    availability_status: str | None
+    current_workload: str | None
+
+
 class EmployeeListOutput(Contract):
-    employees: list[EmployeeRecord]
+    employees: list[EmployeeRecord | EmployeeRankingRecord]
     total: int
     limit: int
     offset: int

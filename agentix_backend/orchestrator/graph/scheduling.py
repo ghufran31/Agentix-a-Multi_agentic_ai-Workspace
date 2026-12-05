@@ -50,7 +50,26 @@ def schedule_tasks(state, runtime, registry, *, approvals, approval_ttl):
                                 ),
                             )
                         else:
-                            gated.append((task, inputs))
+                            payload = inputs.model_dump(mode='json')
+                            duplicate = any(
+                                results[other_id].status == 'done'
+                                and record.get('status') == 'approved'
+                                and record.get('capability') == task.capability
+                                and record.get('inputs') == payload
+                                for other_id, record in state['approval_records'].items()
+                                if other_id in results
+                            )
+                            if duplicate:
+                                statuses[task_id] = 'blocked'
+                                blocked[task_id] = TaskResult(
+                                    task_id=task_id, capability=capability.name, agent=agent.identifier,
+                                    status='blocked', error=ExecutionError(
+                                        code='duplicate_mutation',
+                                        message='This operation already completed in the current workflow.',
+                                    ),
+                                )
+                            else:
+                                gated.append((task, inputs))
                         continue
                 if len(ready) >= limit or writing or capability.approval_required and ready:
                     continue
@@ -66,22 +85,32 @@ def schedule_tasks(state, runtime, registry, *, approvals, approval_ttl):
     return update
 
 
-def route_tasks(state):
+def route_tasks(state, *, references_only=False):
     if not state['ready']:
         return 'approval_gate' if state['pending_approvals'] else 'finish'
     tasks = {task.task_id: task for task in state['plan'].tasks}
+    research = latest_research(state) if state.get('metadata', {}).get('checkpoint_research_followup') else None
+
+    def prerequisite_outputs(task):
+        if not references_only:
+            return {key: state['results'][key] for key in task.depends_on}
+        outputs = {}
+        for ref in task.references.values():
+            result = state['results'][ref.task_id]
+            output = outputs.setdefault(ref.task_id, {})
+            if ref.field in result.output:
+                output[ref.field] = result.output[ref.field]
+        return {key: state['results'][key].model_copy(update={'output': output, 'metadata': {}})
+                for key, output in outputs.items()}
+
     return [
         Send('execute', {
             'task': tasks[task_id],
             'approval': state.get('approval_records', {}).get(task_id, {}),
             'thread_id': state.get('thread_id'),
             'execution_id': state.get('execution_id'),
-            'research_context': (latest_research(state) if tasks[task_id].capability == 'research.search'
-                                 and state.get('metadata', {}).get('checkpoint_research_followup') else None),
-            'prerequisites': {
-                dependency: state['results'][dependency]
-                for dependency in tasks[task_id].depends_on
-            },
+            'research_context': research if tasks[task_id].capability == 'research.search' else None,
+            'prerequisites': prerequisite_outputs(tasks[task_id]),
         })
         for task_id in state['ready']
     ]

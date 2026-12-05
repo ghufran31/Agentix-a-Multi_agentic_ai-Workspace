@@ -139,6 +139,7 @@ def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_a
                       task_ids=cycle_ids) from None
 
     depths = {}
+    mutations = {}
     for task_id in order:
         task = tasks[task_id]
         depths[task_id] = 1 + max((depths[dep] for dep in task.depends_on), default=0)
@@ -152,11 +153,14 @@ def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_a
         unknown = supplied - fields.keys()
         if conflicting or unknown:
             field_name = sorted(conflicting or unknown)[0]
+            reference = task.references.get(field_name)
             raise _reject(
                 'task_input_conflict_or_unknown',
                 'inputs_must_be_known_and_supplied_once',
                 task=task,
                 field=field_name,
+                source_task_id=reference.task_id if reference else None,
+                source_field=reference.field if reference else None,
             )
         missing = sorted(
             name for name, field in fields.items()
@@ -189,6 +193,13 @@ def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_a
                     source_task_id=reference.task_id,
                     source_field=reference.field,
                 )
+            if name in {'project_id', 'employee_id', 'department_id', 'skill_id', 'ai_agent_id',
+                        'requirement_id', 'recommendation_id', 'project_member_id'} and reference.field != name:
+                raise _reject(
+                    'reference_entity_mismatch', 'entity_id_must_reference_the_same_entity_field',
+                    task=task, field=name, source_task_id=reference.task_id,
+                    source_field=reference.field,
+                )
             source_type = TypeAdapter(source_fields[reference.field].rebuild_annotation()).json_schema().get('type')
             target_type = TypeAdapter(fields[name].rebuild_annotation()).json_schema().get('type')
             if source_type and target_type and source_type != target_type and (
@@ -216,11 +227,12 @@ def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_a
                     field='ranking',
                 )
         try:
+            normalized = task.inputs
             if task.references:
                 for name, value in task.inputs.items():
                     TypeAdapter(fields[name].rebuild_annotation()).validate_python(value, strict=True)
             else:
-                cap.input_schema.model_validate(task.inputs, strict=True)
+                normalized = cap.input_schema.model_validate(task.inputs, strict=True).model_dump(mode='json')
         except ValidationError as exc:
             raise _reject(
                 'task_inputs_invalid',
@@ -228,4 +240,13 @@ def validate_plan(plan, registry, context, limits, *, require_mock=True, allow_a
                 task=task,
                 pydantic_errors=_safe_pydantic_errors(exc),
             ) from None
+        if cap.approval_required:
+            signature = json.dumps([
+                task.capability, normalized,
+                {name: ref.model_dump(mode='json') for name, ref in task.references.items()},
+            ], sort_keys=True)
+            if signature in mutations:
+                raise _reject('duplicate_mutation', 'identical_mutations_must_be_planned_once',
+                              capability=task.capability, task_ids=[mutations[signature], task_id])
+            mutations[signature] = task_id
     return order

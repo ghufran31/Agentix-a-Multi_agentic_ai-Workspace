@@ -18,6 +18,7 @@ from orchestrator.core.specialist_dispatch import (
     validate_real_plan,
 )
 from orchestrator.graph.builder import build_planning_graph
+from orchestrator.graph.intent import classify_intent, is_new_request
 from orchestrator.graph.nodes import resolve_inputs
 from orchestrator.graph.planner import _bind_deadline_inputs, capability_context, compact_json, planner_history
 
@@ -46,11 +47,91 @@ class PlannerTests(SimpleTestCase):
         return self.graph.invoke({'request': request, **state}, context=self.context)
 
     def test_direct_reply(self):
-        result = self.decision('direct_response', request='Hello')
-        self.assertEqual(result['decision'].outcome, 'direct_response')
-        self.assertIsNone(result['plan'])
-        self.assertEqual(result['metadata']['mode'], 'planning_only')
+        for request in ('Hello', 'Thank you!', 'How are you?'):
+            with self.subTest(request=request):
+                result = self.decision('direct_response', request=request)
+                self.assertEqual(result['decision'].outcome, 'direct_response')
+                self.assertIsNone(result['plan'])
+                self.assertEqual(result['metadata']['mode'], 'planning_only')
         self.model.invoke.assert_not_called()
+
+    def test_capability_question_uses_authorized_registry_without_planning(self):
+        request = (
+            'Hello! What can you do for my company? Explain your available '
+            'capabilities briefly.'
+        )
+        result = self.graph.invoke({'request': request}, context=self.context)
+        response = result['final_response']
+        self.assertEqual(result['decision'].outcome, 'direct_response')
+        self.assertEqual(result['metadata']['intent'], 'capability_question')
+        self.assertIn('Project Planning', response)
+        self.assertIn('Employee Matching', response)
+        self.assertIn('Research', response)
+        self.assertNotIn('Gmail', response)
+        self.assertIsNone(result['plan'])
+        self.model.invoke.assert_not_called()
+
+    def test_conversation_information_action_and_followup_intents(self):
+        names = specialist_registry()._capabilities
+        self.assertEqual(classify_intent('Thank you!'), 'general_conversation')
+        self.assertEqual(
+            classify_intent('What capabilites are avaiable?'),
+            'capability_question',
+        )
+        self.assertEqual(
+            classify_intent('What can the Supervisor do?'),
+            'capability_question',
+        )
+        self.assertEqual(
+            classify_intent('Could you show me our departmens?', capability_names=names),
+            'business_request',
+        )
+        self.assertEqual(
+            classify_intent('Can you create a project?', capability_names=names),
+            'business_request',
+        )
+        self.assertEqual(
+            classify_intent('What should I create?', capability_names=names),
+            'informational_question',
+        )
+        self.assertEqual(
+            classify_intent('What is Agentix?', capability_names=names),
+            'informational_question',
+        )
+        self.assertEqual(
+            classify_intent('Which ones are active?', capability_names=names, has_context=True),
+            'contextual_followup',
+        )
+        pending = {'request': 'List project requirements', 'field': 'project_id'}
+        self.assertFalse(is_new_request('Which ones are active?', pending, capability_names=names))
+        self.assertTrue(is_new_request(
+            'By the way, could you list skills?', pending, capability_names=names,
+        ))
+
+    def test_contextual_followup_keeps_recent_messages_for_planning(self):
+        self.model.invoke.return_value = {
+            'parsed': {'outcome': 'direct_response', 'response': 'I will use the earlier result.'},
+            'parsing_error': None,
+            'raw': AIMessage(content=''),
+        }
+        previous = [
+            HumanMessage(content='Show me the active employees.'),
+            AIMessage(content='I found three employees.'),
+        ]
+        result = self.graph.invoke(
+            {'request': 'Which ones are available?', 'messages': previous},
+            context=self.context,
+        )
+        self.assertEqual(result['metadata']['intent'], 'contextual_followup')
+        supplied_messages = self.model.invoke.call_args.args[0]
+        self.assertIn('Show me the active employees.', [message.content for message in supplied_messages])
+        self.assertIn('I found three employees.', [message.content for message in supplied_messages])
+        context_message = next(
+            message for message in supplied_messages
+            if message.content.startswith('Server-provided planning context as JSON:\n')
+        )
+        evidence = json.loads(context_message.content.partition(':\n')[2])
+        self.assertEqual(evidence['intent'], 'contextual_followup')
 
     def test_expanded_registry_keeps_all_visible_operations_with_small_context(self):
         registry = specialist_registry()
@@ -66,6 +147,16 @@ class PlannerTests(SimpleTestCase):
         self.assertTrue(next(entry for entry in catalog if entry['name'] == 'database.delete_project')['approval'])
         history = planner_history([HumanMessage(content='é' * 1500)] * 12)
         self.assertLessEqual(sum(len(message.content.encode()) for message in history), 2400)
+
+    def test_detailed_capability_context_includes_input_constraints(self):
+        registry = specialist_registry()
+        name = 'project.list_requirements'
+        catalog = capability_context({name: registry.lookup(name)}, 'List project requirements')
+        inputs = catalog[0]['inputs']
+        self.assertIn('minimum=1', inputs['limit'])
+        self.assertIn('maximum=25', inputs['limit'])
+        self.assertIn('minimum=0', inputs['offset'])
+        self.assertIn('maximum=1000000', inputs['offset'])
 
     @override_settings(SUPERVISOR_FALLBACK_ENABLED=False)
     @patch('orchestrator.graph.planner.structured_llm')
@@ -238,6 +329,18 @@ class PlannerTests(SimpleTestCase):
         result = self.graph.invoke({'request': 'Plan a synthetic project.'}, context=self.context)
         self.assertEqual(result['errors'][0].code, 'invalid_model_output')
         self.assertNotIn('private', result['final_response'])
+
+    def test_provider_request_value_error_is_not_misreported_as_plan_validation(self):
+        self.model.invoke.side_effect = ValueError('private provider parameter')
+        with self.assertLogs('orchestrator.graph.planner', level='WARNING') as captured:
+            result = self.graph.invoke(
+                {'request': 'Plan a synthetic project.'}, context=self.context,
+            )
+        diagnostic = result['metadata']['planner_diagnostic']
+        self.assertEqual(result['errors'][0].code, 'provider_request_error')
+        self.assertEqual(diagnostic['stage'], 'provider_request')
+        self.assertEqual(diagnostic['category'], 'invalid_request_parameters')
+        self.assertNotIn('private', captured.output[0])
 
     def test_pydantic_plan_failure_logs_location_without_input_values(self):
         invalid_task = task('x' * 81, 'project.plan', {'task': 'secret task text'})

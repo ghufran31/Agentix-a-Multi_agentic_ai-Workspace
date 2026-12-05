@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { applyLiveEvent } from "./liveExecution.js"
 import { initialRun } from "./execution.js"
-import { entityChoiceCommand, entityChoiceTask, matchingScoreText, responseView, resultKinds, safeSourceUrl, textOutsideResearchCards } from "./richResults.js"
+import { conciseMutationTasks, entityChoiceCommand, entityChoiceTask, matchingScoreText, responseView, resultKinds, safeSourceUrl, textOutsideResearchCards } from "./richResults.js"
 
 test("entity choices survive terminal event replay and retain the selection token", () => {
   const run = applyLiveEvent(initialRun, { event_type: "run.queued", run_id: "entity-run" })
@@ -20,8 +20,16 @@ test("entity choices survive terminal event replay and retain the selection toke
 })
 
 test("research replay presents the complete report without duplicating persisted chat text", () => {
-  const markdown = "### Findings\n\nResearch statement [1](https://example.org/).\n\n### Sources"
-  const task = { capability: "research.search", status: "completed", presentation: { research_markdown: markdown } }
+  const markdown = "### Findings\n\nResearch statement [1](https://example.org/).\n\n### Sources\n\n1. [Official guide](https://example.org/)"
+  const run = [
+    ["run.queued", {}],
+    ["plan_summary", { tasks: [{ task_id: "report", capability: "research.search" }] }],
+    ["agent_completed", { task_id: "report" }],
+    ["agent_result", { task_id: "report", presentation: { research_markdown: markdown } }],
+    ["run.completed", { message_id: "report-message", text: markdown }],
+  ].map(([event_type, data]) => ({ event_type, data, run_id: "research-run" })).reduce(applyLiveEvent, initialRun)
+  const [task] = run.tasks
+  assert.equal(run.messageId, "report-message")
   assert.equal(responseView(task).researchMarkdown, markdown)
   assert.equal(textOutsideResearchCards(`Project ready.\n\n${markdown}`, [task]), "Project ready.")
   assert.equal(textOutsideResearchCards(markdown, []), markdown)
@@ -68,6 +76,72 @@ test("matching display keeps the exact score in data and distinguishes close sco
   const view = responseView({ capability: "matching.rank", status: "completed", presentation: { candidates: [candidate] } })
   assert.deepEqual(view.rows, [candidate])
   assert.notEqual(matchingScoreText(0.81234), matchingScoreText(0.81231))
+})
+
+test("general employee rankings render verified profile values as a ranked table", () => {
+  const view = responseView({ capability: "database.list_employees", status: "completed",
+    result: { order_by: "performance_score", offset: 2, total: 4, employees: [{
+      id: 17, first_name: "Noor", last_name: "Saleh", department_name: "Engineering",
+      job_title: "Developer", experience_years: "4.50", performance_score: "92.00",
+      availability_status: "available", current_workload: "20.00",
+    }] } })
+  assert.equal(view.kind, "employeeRanking")
+  assert.equal(view.title, "Employees ranked by Performance score")
+  assert.equal(view.rows[0].rank, 3)
+  assert.equal(view.rows[0].employee_name, "Noor Saleh")
+  assert.deepEqual(view.keys, ["rank", "employee_name", "department_name", "job_title",
+    "performance_score", "experience_years", "availability_status", "current_workload"])
+  assert.equal(view.preserveColumns, true)
+  assert.equal(view.rows[0].performance_score, "92.00")
+})
+
+test("saved recommendation results show reused counts without candidate cards", () => {
+  const view = responseView({ capability: "matching.save_recommendations", status: "completed",
+    result: { project_id: 7, saved_count: 0, reused_count: 3, recommendation_ids: [11, 12, 13] } })
+  assert.equal(view.kind, "mutation")
+  assert.deepEqual(view.fields, [["project_id", 7], ["saved_count", 0], ["reused_count", 3]])
+  assert.equal(view.rows, undefined)
+})
+
+test("replaying a save or repeat assignment does not attach ranking cards", () => {
+  const replay = (run_id, events) => events.map(([event_type, data]) => ({
+    run_id, event_type, data,
+  })).reduce(applyLiveEvent, initialRun)
+  const saved = replay("save", [
+    ["run.queued", {}],
+    ["plan_summary", { tasks: [{ task_id: "save", capability: "matching.save_recommendations" }] }],
+    ["agent_completed", { task_id: "save" }],
+    ["agent_result", { task_id: "save", result: { project_id: 1, saved_count: 5, reused_count: 0 } }],
+    ["run.completed", { message_id: "save-response", text: "Saved five recommendations." }],
+  ])
+  assert.equal(saved.messageId, "save-response")
+  assert.equal(saved.tasks.length, 1)
+  assert.equal(responseView(saved.tasks[0]).kind, "mutation")
+  assert.equal(responseView(saved.tasks[0]).rows, undefined)
+
+  const repeated = replay("again", [
+    ["run.queued", {}],
+    ["run.completed", { message_id: "again-response", text: "All 3 employees are already assigned." }],
+  ])
+  assert.equal(repeated.messageId, "again-response")
+  assert.equal(repeated.tasks.length, 0)
+})
+
+test("completed team assignments collapse status and assignment cards into one confirmation", () => {
+  const tasks = [
+    { capability: "matching.update_recommendation_status", status: "completed",
+      result: { recommendation: { id: 11, status: "approved" } } },
+    { capability: "matching.assign_project_member", status: "completed",
+      result: { project_id: 7, recommendation_id: 11, employee_id: 21, project_member_id: 31 } },
+    { capability: "matching.update_recommendation_status", status: "completed",
+      result: { recommendation: { id: 12, status: "approved" } } },
+    { capability: "matching.assign_project_member", status: "completed",
+      result: { project_id: 7, recommendation_id: 12, employee_id: 22, project_member_id: 32 } },
+  ]
+  const concise = conciseMutationTasks(tasks)
+  assert.equal(concise.length, 1)
+  assert.equal(responseView(concise[0]).kind, "mutationConfirmation")
+  assert.equal(responseView(concise[0]).text, "Assigned 2 employees to project #7.")
 })
 
 test("journal replay keeps rich results associated with the saved assistant message", () => {

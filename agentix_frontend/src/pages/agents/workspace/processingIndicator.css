@@ -1,0 +1,126 @@
+.aw-processing {
+  container-type: inline-size;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--aw-border) 80%, var(--aw-accent));
+  border-radius: 20px;
+  background: radial-gradient(ellipse at 0 0, var(--aw-accent-fill), transparent 70%), var(--aw-glass);
+  box-shadow: var(--aw-shadow);
+}
+.aw-processing-header { display: flex; align-items: flex-start; gap: 12px; }
+.aw-processing-orb {
+  display: grid;
+  flex: 0 0 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--aw-accent-text);
+  background: radial-gradient(circle at 34% 24%, var(--aw-surface), var(--aw-accent-fill) 58%, var(--aw-hover));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--aw-accent) 30%, transparent),
+    0 2px 12px color-mix(in srgb, var(--aw-accent) 23%, transparent);
+}
+.aw-processing[data-animated="true"] .aw-processing-orb {
+  animation: aw-orb-breathe 3s ease-in-out infinite;
+}
+.aw-processing-copy { flex: 1; min-width: 0; }
+.aw-processing-copy h3 { color: var(--aw-text); font-size: .89rem; font-weight: 700; letter-spacing: -.015em; }
+.aw-processing-copy p { margin-top: 4px; color: var(--aw-muted); font-size: .77rem; line-height: 1.45; }
+.aw-processing-demo {
+  margin-inline-start: 8px;
+  color: var(--aw-accent-text);
+  font-size: .68rem;
+  font-weight: 650;
+}
+.aw-processing-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: var(--aw-fill);
+  color: var(--aw-muted);
+  font-size: .73rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.aw-processing-track {
+  overflow: hidden;
+  height: 3px;
+  margin: 12px 0 2px;
+  border-radius: 4px;
+  background: var(--aw-accent-fill);
+}
+.aw-processing-track > span {
+  display: block;
+  width: 52%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--aw-accent) 46%, #a084ee 65%, transparent);
+  animation: aw-orb-sweep 2.4s ease-in-out infinite;
+}
+.aw-processing-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.aw-processing-steps li {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--aw-muted);
+  font-size: .68rem;
+}
+.aw-processing-node {
+  display: grid;
+  flex: 0 0 15px;
+  height: 15px;
+  place-items: center;
+  border: 1px solid var(--aw-border);
+  border-radius: 50%;
+}
+.aw-processing-steps [data-step="done"],
+.aw-processing-steps [aria-current] { color: var(--aw-accent-text); }
+.aw-processing-steps [aria-current] { font-weight: 700; }
+.aw-processing-steps [data-step="done"] .aw-processing-node,
+.aw-processing-steps [aria-current] .aw-processing-node {
+  background: var(--aw-accent-fill);
+  border-color: color-mix(in srgb, var(--aw-accent) 32%, var(--aw-border));
+}
+.aw-processing-skeleton {
+  display: grid;
+  gap: 8px;
+  max-width: 360px;
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--aw-glass);
+}
+.aw-processing-skeleton span {
+  width: 90%;
+  height: 8px;
+  border-radius: 6px;
+  background: var(--aw-fill);
+  animation: aw-skeleton-fade 1.4s ease-in-out infinite alternate;
+}
+.aw-processing-skeleton span:first-child { width: 35%; background: var(--aw-accent-fill); }
+.aw-processing-skeleton span:last-child { width: 65%; }
+.aw-message-supervisor:last-of-type { animation: aw-response-enter .22s ease-out both; }
+@keyframes aw-orb-breathe { 50% { transform: scale(.92); opacity: .83; } }
+@keyframes aw-orb-sweep { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
+@keyframes aw-skeleton-fade { to { opacity: .55; } }
+@keyframes aw-response-enter { from { transform: translateY(4px); opacity: .65; } }
+@container (max-width: 340px) {
+  .aw-processing-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .aw-processing-header { gap: 8px; }
+  .aw-processing-orb { flex-basis: 34px; height: 34px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aw-processing[data-animated="true"] .aw-processing-orb,
+  .aw-processing-track > span,
+  .aw-processing-skeleton span,
+  .aw-message-supervisor:last-of-type { animation: none; }
+  .aw-processing-track > span { width: 100%; opacity: .72; }
+}
