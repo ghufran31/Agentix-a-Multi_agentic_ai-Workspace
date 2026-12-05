@@ -34,6 +34,7 @@ export function applyLiveEvent(run, event) {
             error: undefined, startedAt: undefined, completedAt: undefined, tools: [] } : task) }
     }
     case "planner_decision": return { ...run, stage: label(data.status), error: label(data.error_code) }
+    case "conversation.general": return { ...run, stage: "general" }
     case "plan_validated": return { ...run, planValidated: true }
     case "plan_summary": return {
       ...run, tasks: (data.tasks ?? []).map(task => ({

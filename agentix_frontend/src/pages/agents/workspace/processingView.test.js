@@ -12,6 +12,14 @@ const planned = applyLiveEvent(running, event("plan_summary", {
   tasks: [{ task_id: "read", capability: "database.get_project" }],
 }))
 
+test("general chat tracks the response without a planner or specialist step", () => {
+  const general = applyLiveEvent(running, event("conversation.general"))
+  const view = processingView(general)
+  assert.equal(view.state, "response")
+  assert.deepEqual(view.steps.map(({ label }) => label), ["Received", "Response"])
+  assert.deepEqual(view.activeAgents, [])
+})
+
 test("elapsed time follows replayed event timestamps and long planning stays honest", () => {
   assert.equal(running.startedAt, start)
   assert.equal(elapsedSeconds(running.startedAt, Date.parse(start) + 40800), 40)

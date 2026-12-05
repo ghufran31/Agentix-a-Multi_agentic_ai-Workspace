@@ -1,5 +1,45 @@
 # Development log
 
+## 2026-12-05 — Two live general-to-workspace scenarios
+
+- Scenario A calculated a 15% discount (₹2,040), used the same original
+  price for a contextual 25% discount (₹1,800), and counted two actual
+  departments through the Database Agent.
+- Scenario B explained stack versus queue with a kitchen analogy, correctly
+  resolved “the first one” to the stack in the next turn, and listed two
+  actual company skills without inference.
+- The arithmetic response used LaTeX delimiters that the chat displays as
+  text. Updated the conversational prompt to use readable plain-text
+  equations. The final live request returned the correct calculation with
+  no LaTeX markup. Three focused offline tests passed after the prompt edit.
+- Used five DeepSeek/OpenRouter requests and 1,963 reported tokens across
+  both scenarios and the single formatting retest. No retries or fallback
+  requests were needed. The hard cap was checked before transport, and the
+  disposable PostgreSQL databases were removed.
+
+## 2026-12-05 — Live Workspace general conversation
+
+- Ordinary greetings, coding, math, explanations and conversational follow-ups
+  can stream directly from low-reasoning DeepSeek through OpenRouter. The
+  worker sends no tool schemas or specialist results to general chat. It uses
+  up to four recent general turns and verifies active workspace membership.
+  The UI displays a response stage without specialist activity.
+- Workspace reads, research, pending operations and approvals retain their
+  existing validation. The project directory now recognizes indirect list
+  phrasing. Titles skip more greetings and clarify common request types
+  without a model call. Manually set titles are preserved.
+- Passed 44 offline backend tests, including the simulated five-request
+  guard, and 13 frontend tests. Restarted local Django and the worker.
+- The disposable PostgreSQL worker smoke passed five scenarios with four
+  OpenRouter requests and no retries. Code generation took 3.78 seconds
+  (200 tokens), the contextual edit 3.38 seconds (540), the Roman
+  Urdu/Punjabi greeting 2.66 seconds (391), and the Urdu greeting 2.14
+  seconds (391). The company project read took 0.61 seconds with no model
+  request and returned the synthetic project through the Database Agent.
+- Total reported usage was 1,522 tokens including 492 reasoning tokens.
+  Streaming and persistence were verified through the journal. The smoke
+  did not exercise live provider failover or an authenticated browser.
+
 ## 2026-12-05 — Conversation titles and sidebar
 
 - New live conversations receive a short deterministic title from their first

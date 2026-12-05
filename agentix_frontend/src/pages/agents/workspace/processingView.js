@@ -18,14 +18,15 @@ export function processingView(run, { connected = true, demo = false } = {}) {
   const executed = Boolean(working.length || tasks.some(task => task.startedAt))
   const resultsReady = tasks.length > 0 && tasks.every(task => settled.has(task.status))
   const terminal = settled.has(run.status)
-  const responding = Boolean(run.response) || (resultsReady && !terminal)
+  const general = run.stage === "general"
+  const responding = general || Boolean(run.response) || (resultsReady && !terminal)
   const paused = (!connected && !demo) || run.status === "waiting"
   const activeStep = run.status === "queued" ? 0 : responding ? 3 : planned ? 2 : 1
   const confirmed = [true, planned, resultsReady && executed, terminal && Boolean(run.response)]
   const steps = labels.map((label, index) => ({
     label, state: !terminal && index === activeStep ? (paused ? "paused" : "current")
       : confirmed[index] ? "done" : "pending",
-  }))
+  })).filter((_, index) => !general || index === 0 || index === 3)
 
   let state = "planning"
   let title = "Planning your request"
@@ -53,7 +54,7 @@ export function processingView(run, { connected = true, demo = false } = {}) {
   } else if (responding) {
     state = "response"
     title = run.response ? "Writing the response" : "Preparing the response"
-    detail = "The Supervisor is assembling the available results."
+    detail = general ? "" : "The Supervisor is assembling the available results."
   } else if (run.recovering && !activeAgents.length) {
     state = "recovery"
     title = "Resuming the workflow"

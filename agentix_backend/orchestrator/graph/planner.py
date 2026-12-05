@@ -102,7 +102,7 @@ def _bind_existing_project_lookup(plan, project_id, visible):
         }))
     return (plan.model_copy(update={'tasks': updated}), True) if repaired else (plan, False)
 SIMPLE_LIST = re.compile(
-    r'(?:please\s+)?(?:list|show(?: me)?|display|count|how many|'
+    r'(?:please\s+)?(?:list|show(?: me)?|give me|display|count|how many|'
     r'(?:what is|give me|show me) the (?:total number|number|count) of)\s+'
     r'(?:(?:all|my|our|the)\s+)?'
     r'(projects|employees|departments|skills|ai agents|employee skill assignments)'

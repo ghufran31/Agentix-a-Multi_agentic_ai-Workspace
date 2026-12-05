@@ -6,8 +6,10 @@ import unicodedata
 DEFAULT_TITLE = 'New chat'
 TITLE_LIMIT = 58
 GREETING = re.compile(
-    r'^(?:hi|hello|hey)(?: there| agentix| supervisor)?\b[\s,.!?:;–—-]*'
-    r'|^good (?:morning|afternoon|evening)\b[\s,.!?:;–—-]*',
+    r'^(?:hi|hel+ow*|hey|salam|ass?alam(?:u)? alaikum|السلام علیکم|سلام)'
+    r'(?: there| agentix| supervisor)?\b[\s,.!?:;–—-]*'
+    r'|^good (?:morning|afternoon|evening)\b[\s,.!?:;–—-]*'
+    r'|^(?:hor (?:sun|san)[ao]+)[\s,.!?:;–—-]*',
     re.I,
 )
 LEAD_IN = re.compile(
@@ -18,19 +20,30 @@ LEAD_IN = re.compile(
 NON_REQUEST = re.compile(
     r'(?:ok(?:ay)?|sure|yes|no|thanks(?: a lot)?|thank you|great|'
     r'how are you(?: doing)?|what\x27s up|nice to meet you|goodbye|bye|'
-    r'new chat|select entity \d+ [a-f0-9]{16})[\s.!?]*',
+    r'whats\s*up|(?:ki[ay]|k[ye]a) ha+l\w* (?:ha|hai|he)|کیسے ہو|کی حال|'
+    r'new chat|select entity \d+ [a-f0-9]{16})[\s.!?؟]*',
     re.I,
 )
 
 
 def title_from_request(message):
     text = ' '.join(message.split())
-    text = GREETING.sub('', text, count=1).strip()
+    while (stripped := GREETING.sub('', text, count=1).strip()) != text:
+        text = stripped
+    first, separator, rest = re.match(r'(.*?)([.!?؟]+\s+|$)(.*)', text).groups()
+    if separator and NON_REQUEST.fullmatch(first):
+        text = rest
     while (stripped := LEAD_IN.sub('', text, count=1)) != text:
         text = stripped
     if NON_REQUEST.fullmatch(text):
         return None
     text = re.split(r'(?<=[.!?])\s+', text, maxsplit=1)[0].strip(' .!?;,:–—-')
+    if match := re.fullmatch(r'(?:write|generate|create|show)(?: me)? (?:the |a )?'
+                             r'(Python|JavaScript|Java|Ruby|Go|Rust) (.+?) (?:code|program|script)', text, re.I):
+        language = 'JavaScript' if match[1].casefold() == 'javascript' else match[1].capitalize()
+        text = f'{language} {match[2].title() if match[2].islower() else match[2]}'
+    text = re.sub(r'^(?:give me|show me|list) (?:all |the )?(projects|employees|departments|skills)$',
+                  r'\1', text, flags=re.I)
     if NON_REQUEST.fullmatch(text) or not any(character.isalpha() for character in text):
         return None
     if len(text) > TITLE_LIMIT:

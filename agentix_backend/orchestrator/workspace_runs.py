@@ -6,12 +6,14 @@ from uuid import UUID
 
 from asgiref.sync import async_to_sync
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from redis.exceptions import RedisError
 
+from companies.models import CompanyUser
 from integrations.google_oauth import configured as google_configured
 
 from .core.agent_registry import specialist_registry
@@ -24,7 +26,9 @@ from .core.database_capabilities import (
     WORKFORCE_WRITE_CAPABILITIES,
 )
 from .core.llm_factory import PROVIDER_KEYS
+from .core.llm_budget import openrouter_budget
 from .core.llm_usage import capture_usage, summarize_usage, workflow_metrics
+from .core.supervisor_routing import PROVIDER_EXCEPTIONS, provider_failure
 from .core.matching_capabilities import (
     MATCHING_MUTATION_CAPABILITIES,
     MATCHING_READ_CAPABILITIES,
@@ -42,6 +46,7 @@ from .graph.recovery import RETRY_BUDGET, retryable_task_ids
 from .graph.response_intent import STAFFING, SYNTHESIS, count_request
 from .graph.synthesis import deterministic_synthesis, line, prioritize_findings
 from .conversation_titles import title_pending
+from .general_conversation import GENERAL_EVENT, conversational_route, stream_answer
 from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun, WorkspaceRunEvent
 from .workspace_events import WorkspaceEvent, publish_workspace_event
 
@@ -533,6 +538,81 @@ def pause_for_approval(run, pending):
                  review=proposal.review, expires_at=proposal.expires_at)
 
 
+def general_history(run):
+    turns = list(run.conversation.runs.filter(
+        created_at__lt=run.created_at, status=WorkspaceRun.Status.COMPLETED,
+    ).order_by('-created_at')[:4])
+    # Stop at the most recent workspace turn. General chat has no access to its results.
+    general_ids = set(WorkspaceRunEvent.objects.filter(
+        run__in=turns, event_type=GENERAL_EVENT,
+    ).values_list('run_id', flat=True))
+    message_ids = []
+    for turn in turns:
+        if turn.pk not in general_ids:
+            break
+        message_ids[0:0] = [message_id(turn, 'user'), message_id(turn, 'assistant')]
+    messages = {row.client_id: (row.role, public_text(row.content, limit=800))
+                for row in run.conversation.messages.filter(client_id__in=message_ids)}
+    return [messages[key] for key in message_ids if key in messages]
+
+
+def execute_general_turn(run):
+    if run.approval_decision is not None or run.events.filter(event_type='run.retry_queued').exists():
+        return False
+    previous = run.conversation.runs.filter(created_at__lt=run.created_at).order_by('-created_at').first()
+    prior_general = bool(previous and previous.events.filter(event_type=GENERAL_EVENT).exists())
+    pending = WorkspaceRunEvent.objects.filter(
+        conversation_id=run.conversation_id, event_type='planner_decision', run__created_at__lt=run.created_at,
+    ).order_by('-id').values_list('data__status', flat=True).first() == 'clarification'
+    if not conversational_route(run.prompt, prior_general=prior_general, pending=pending):
+        return False
+    if not CompanyUser.objects.filter(company_id=run.conversation.company_id, user_id=run.conversation.user_id,
+                                      user__is_active=True).exists():
+        finish(run, WorkspaceRun.Status.FAILED, 'Access to this workspace is unavailable.', code='workspace_unavailable')
+        return True
+
+    def ensure_running():
+        if not WorkspaceRun.objects.filter(pk=run.pk, cancel_requested=False, status='running').exists():
+            raise RunCancelled()
+
+    ensure_running()
+    append_event(run, GENERAL_EVENT)
+    secrets = tuple(public_secrets())
+    tail = max(map(len, secrets), default=0) + 24
+    raw = ''
+    sent = ''
+    error = None
+    with capture_usage() as usage, openrouter_budget():
+        try:
+            for chunk in stream_answer(public_text(run.prompt, limit=4000), general_history(run) if prior_general else []):
+                ensure_running()
+                raw += chunk
+                safe = redact_text(raw, secrets)[:32000]
+                stable = safe[:-tail]
+                if stable.startswith(sent) and len(stable) - len(sent) >= 24:
+                    append_event(run, 'response.delta', text=stable[len(sent):])
+                    sent = stable
+                if len(raw) >= 32000:
+                    break
+        except PROVIDER_EXCEPTIONS as exc:
+            _, error, _ = provider_failure(exc)
+        except ImproperlyConfigured:
+            error = 'provider_configuration'
+    ensure_running()
+    final = redact_text(raw, secrets)[:32000]
+    if final.startswith(sent) and final[len(sent):]:
+        append_event(run, 'response.delta', text=final[len(sent):])
+    metrics = summarize_usage(usage, {})
+    metrics['duration_ms'] = (timezone.now() - run.created_at).total_seconds() * 1000
+    if error or not final.strip():
+        notice = 'The conversation service could not finish the response. Please try again.'
+        finish(run, WorkspaceRun.Status.FAILED, f'{final.rstrip()}\n\n{notice}'.strip(),
+               code=error or 'empty_response', metrics=metrics)
+    else:
+        finish(run, WorkspaceRun.Status.COMPLETED, final, metrics=metrics)
+    return True
+
+
 def execute_claimed_run(run):
     def public_presentation(value):
         if isinstance(value, dict):
@@ -551,6 +631,8 @@ def execute_claimed_run(run):
             append_event(run, event['type'], task_id=event['task_id'], status=event['status'], **data)
 
     try:
+        if execute_general_turn(run):
+            return
         state = execute_graph(run, record)
         if WorkspaceRun.objects.filter(pk=run.pk, cancel_requested=True).exists():
             raise RunCancelled()
