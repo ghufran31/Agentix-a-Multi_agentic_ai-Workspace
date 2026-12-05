@@ -903,6 +903,7 @@ def planning_node(registry, limits, planner, *, execute_mock=False, capability_f
                     )
                 else:
                     evidence = {
+                        'company_id': context.company_id,
                         'intent': intent,
                         'capabilities': capability_context(visible, effective),
                         'limits': {'max_tasks': limits.max_tasks, 'max_depth': limits.max_depth},

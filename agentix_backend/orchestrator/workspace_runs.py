@@ -46,7 +46,7 @@ from .graph.recovery import RETRY_BUDGET, retryable_task_ids
 from .graph.response_intent import STAFFING, SYNTHESIS, count_request
 from .graph.synthesis import deterministic_synthesis, line, prioritize_findings
 from .conversation_titles import title_pending
-from .general_conversation import GENERAL_EVENT, conversational_route, stream_answer
+from .general_conversation import GENERAL_EVENT, InvalidHandoff, WorkspaceHandoff, conversational_route, stream_answer
 from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun, WorkspaceRunEvent
 from .workspace_events import WorkspaceEvent, publish_workspace_event
 
@@ -558,34 +558,45 @@ def general_history(run):
 
 def execute_general_turn(run):
     if run.approval_decision is not None or run.events.filter(event_type='run.retry_queued').exists():
-        return False
+        return False, {}
     previous = run.conversation.runs.filter(created_at__lt=run.created_at).order_by('-created_at').first()
     prior_general = bool(previous and previous.events.filter(event_type=GENERAL_EVENT).exists())
     pending = WorkspaceRunEvent.objects.filter(
         conversation_id=run.conversation_id, event_type='planner_decision', run__created_at__lt=run.created_at,
     ).order_by('-id').values_list('data__status', flat=True).first() == 'clarification'
-    if not conversational_route(run.prompt, prior_general=prior_general, pending=pending):
-        return False
+    prior_workspace = bool(previous and not prior_general)
+    route = conversational_route(run.prompt, prior_general=prior_general,
+                                 prior_workspace=prior_workspace, pending=pending)
+    if route == 'workspace':
+        return False, {}
     if not CompanyUser.objects.filter(company_id=run.conversation.company_id, user_id=run.conversation.user_id,
                                       user__is_active=True).exists():
         finish(run, WorkspaceRun.Status.FAILED, 'Access to this workspace is unavailable.', code='workspace_unavailable')
-        return True
+        return True, {}
 
     def ensure_running():
         if not WorkspaceRun.objects.filter(pk=run.pk, cancel_requested=False, status='running').exists():
             raise RunCancelled()
 
     ensure_running()
-    append_event(run, GENERAL_EVENT)
+    if route == 'general':
+        append_event(run, GENERAL_EVENT)
     secrets = tuple(public_secrets())
     tail = max(map(len, secrets), default=0) + 24
     raw = ''
     sent = ''
     error = None
+    handoff = False
     with capture_usage() as usage, openrouter_budget():
         try:
-            for chunk in stream_answer(public_text(run.prompt, limit=4000), general_history(run) if prior_general else []):
+            answer = stream_answer(
+                public_text(run.prompt, limit=4000), general_history(run) if prior_general else [],
+                semantic=route == 'semantic', prior_workspace=prior_workspace, pending=pending,
+            )
+            for chunk in answer:
                 ensure_running()
+                if route == 'semantic' and not raw:
+                    append_event(run, GENERAL_EVENT)
                 raw += chunk
                 safe = redact_text(raw, secrets)[:32000]
                 stable = safe[:-tail]
@@ -598,7 +609,14 @@ def execute_general_turn(run):
             _, error, _ = provider_failure(exc)
         except ImproperlyConfigured:
             error = 'provider_configuration'
+        except InvalidHandoff:
+            error = 'invalid_conversation_route'
+        except WorkspaceHandoff:
+            handoff = True
     ensure_running()
+    if handoff:
+        append_event(run, 'conversation.workspace_handoff')
+        return False, summarize_usage(usage, {}, default_zero=True)
     final = redact_text(raw, secrets)[:32000]
     if final.startswith(sent) and final[len(sent):]:
         append_event(run, 'response.delta', text=final[len(sent):])
@@ -610,7 +628,7 @@ def execute_general_turn(run):
                code=error or 'empty_response', metrics=metrics)
     else:
         finish(run, WorkspaceRun.Status.COMPLETED, final, metrics=metrics)
-    return True
+    return True, {}
 
 
 def execute_claimed_run(run):
@@ -631,7 +649,8 @@ def execute_claimed_run(run):
             append_event(run, event['type'], task_id=event['task_id'], status=event['status'], **data)
 
     try:
-        if execute_general_turn(run):
+        handled, routing_usage = execute_general_turn(run)
+        if handled:
             return
         state = execute_graph(run, record)
         if WorkspaceRun.objects.filter(pk=run.pk, cancel_requested=True).exists():
@@ -641,7 +660,8 @@ def execute_claimed_run(run):
             return
         decision = state['decision']
         summary = state.get('execution_summary')
-        metrics = workflow_metrics(state, duration_ms=(timezone.now() - run.created_at).total_seconds() * 1000)
+        metrics = workflow_metrics(state, duration_ms=(timezone.now() - run.created_at).total_seconds() * 1000,
+                                   additional_usage=routing_usage)
         if decision.outcome == 'planning_error':
             finish(run, WorkspaceRun.Status.FAILED,
                    public_text(decision.response) or 'The Supervisor could not complete this run.',
@@ -656,6 +676,12 @@ def execute_claimed_run(run):
         with capture_usage() as synthesis_usage:
             text = stream_summary(run, summary)
         if synthesis_usage:
+            metadata = state.get('metadata', {})
+            prior = metadata.get('prior_attempt_metrics', [])
+            if routing_usage:
+                state = {**state, 'metadata': {**metadata, 'prior_attempt_metrics': [
+                    *prior, {'usage_metrics': routing_usage},
+                ]}}
             metrics = workflow_metrics(
                 state, duration_ms=(timezone.now() - run.created_at).total_seconds() * 1000,
                 additional_usage=summarize_usage(synthesis_usage, {}),

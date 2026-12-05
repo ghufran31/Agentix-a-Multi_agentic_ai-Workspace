@@ -1,5 +1,44 @@
 # Development log
 
+## 2026-12-05 — Multilingual streaming live verification
+
+- Used the remaining two of five allowed DeepSeek/OpenRouter requests after
+  the transport fix. The Roman Punjabi ice-buoyancy response completed in
+  9.12 seconds (933 tokens), published 33 deltas that matched the saved
+  message, and dispatched no specialists. It correctly identified lower ice
+  density but incorrectly described the crystal lattice as air gaps.
+- A mixed-language request for active-company departments completed in
+  3.13 seconds (6,898 tokens). The authorized Database Agent returned both
+  synthetic department records, excluded the other company's record,
+  and persisted the response and its delivery event.
+- Enforced the remaining two-request cap at the HTTP transport. There were
+  no retries or fallbacks. The original five-request allowance is exhausted.
+  Verified delivery and persistence from the worker journal. The mixed-language
+  lookup used the workspace fast path, so the semantic handoff remains
+  verified by offline transport tests only.
+
+## 2026-12-05 — Multilingual semantic routing
+
+- Recent failed local turns missed the former greeting, script and workspace
+  keyword checks, so the structured workspace planner received them and rejected
+  their decisions. Removed the script shortcut and multilingual greeting list
+  from the live routing decision.
+- Clear routes keep their fast paths. For uncertain turns, one lightweight
+  DeepSeek request either answers directly or uses an argument-free handoff.
+  The authorized planner receives the original message and verified active
+  company context. Speculative answer text is withheld if the model hands off.
+- All three guarded OpenRouter attempts returned HTTP 200. The Punjabi analogy
+  (6.14 s), misspelled Hinglish question (6.22 s), and Punjabi department lookup
+  (1.28 s) failed in Agentix before publishing an answer or dispatching a
+  specialist. The shared model disabled streaming, so LangChain returned a
+  complete message and the route accessed a chunk-only field. Response token
+  totals were unavailable after the failure.
+- Explicitly enabled OpenRouter streaming for conversation and added support
+  for complete message envelopes. All 55 focused offline tests passed,
+  including mocked OpenRouter SSE covering both a direct reply and a handoff.
+  Used three of five allowed live requests and ran only the three requested
+  scenarios. The corrected path has no post-fix live result.
+
 ## 2026-12-05 — Two live general-to-workspace scenarios
 
 - Scenario A calculated a 15% discount (₹2,040), used the same original
