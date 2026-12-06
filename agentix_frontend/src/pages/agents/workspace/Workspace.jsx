@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import {
-  ArrowRight, Building2, ChevronDown, CircleHelp, Copy,
+  Building2, ChevronDown, CircleHelp, Copy,
   Ellipsis, LayoutGrid, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen,
   PanelRightClose, Plus, RotateCcw, Search, Settings, Sparkles,
   Pencil, Sun, Trash2, UserRound,
@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/Dialog"
 import { WorkspaceMarkdown } from "./WorkspaceMarkdown"
 import { ChatComposer } from "./ChatComposer"
+import { WelcomeSuggestions } from "./WelcomeSuggestions"
 import { canControlRun } from "./liveControls.js"
 import { groupConversations } from "./conversationSidebar.js"
 import { MessageSkeleton, ProcessingIndicator } from "./ProcessingIndicator"
@@ -25,13 +26,6 @@ import "./workspace.css"
 import "./immersiveWorkspace.css"
 import "./conversationSidebar.css"
 
-const prompts = [
-  "Find the best employees for my project.",
-  "Research the latest market trends.",
-  "Analyze company documents.",
-  "Create a project plan.",
-  "Summarize my unread emails.",
-]
 const emptyMessages = []
 
 function IconButton({ label, icon: Icon, ...props }) {
@@ -249,12 +243,7 @@ function SupervisorChat({ conversation, run, onSend, onStop, onRetry, onReview, 
                 !controls.busy && controls.executionReady ? onSend : undefined} />
           </Fragment>
         )) : (!conversation || controls.messages.isSuccess) && (
-          <div className="aw-welcome">
-            <span className="aw-welcome-mark"><Sparkles size={24} aria-hidden="true" /></span>
-            <h3>What are we working on?</h3>
-            <p>Try a request to see how the Supervisor coordinates the agents.</p>
-            <div className="aw-prompts">{prompts.map((prompt) => <button type="button" key={prompt} onClick={() => setDraft(prompt)}>{prompt}<ArrowRight size={13} aria-hidden="true" /></button>)}</div>
-          </div>
+          <WelcomeSuggestions onSelect={setDraft} />
         )}
         {streamingIndex === -1 && processing}
         {!demo && running && !run.response && <RichExecutionResults tasks={tasks} />}

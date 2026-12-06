@@ -1,0 +1,149 @@
+.aw-welcome {
+  --welcome-tint: color-mix(in srgb, var(--aw-accent-fill) 56%, var(--aw-surface));
+  container-type: inline-size;
+  width: min(100%, 660px);
+  min-height: min(100%, 480px);
+  margin-inline: auto;
+  padding-block: clamp(12px, 3vh, 32px);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 24%, color-mix(in srgb, var(--welcome-tint) 48%, transparent), transparent 66%);
+}
+
+.aw-welcome-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .08em;
+  padding: .36em .54em .40em .46em;
+  margin-bottom: 16px;
+  border: 1px solid #a68dff3b;
+  border-radius: 13px;
+  background: linear-gradient(136deg, #282044, #151327 70%);
+  box-shadow: 0 5px 17px #39257d29, inset 0 1px #ddd1ff26;
+  color: #faf9ff;
+  font: italic 900 1.35rem/.95 system-ui, sans-serif;
+  letter-spacing: -.055em;
+}
+
+.aw-welcome-brand-x {
+  position: relative;
+  width: 1.07em;
+  height: .75em;
+  isolation: isolate;
+}
+
+.aw-welcome-brand-x::before,
+.aw-welcome-brand-x::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.aw-welcome-brand-x::before {
+  background: linear-gradient(145deg, #cdb1ff, #8f47ed 55%, #28e0ff 76%);
+  clip-path: polygon(7% 0, 33% 0, 91% 100%, 65% 100%);
+}
+
+.aw-welcome-brand-x::after {
+  background: linear-gradient(35deg, #903aff 18%, #c997ff 48%, #39def5 72%);
+  clip-path: polygon(75% 0, 100% 0, 25% 100%, 0 100%);
+}
+
+.aw-welcome h3 {
+  margin: 0;
+  font-size: clamp(1.4rem, 5.5cqi, 2.4rem);
+  line-height: 1.1;
+  font-weight: 720;
+  letter-spacing: -.055em;
+}
+
+.aw-welcome > p {
+  margin: 8px 0 0;
+  color: var(--aw-muted);
+  font-size: .86rem;
+  line-height: 1.5;
+}
+
+.aw-welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  width: 100%;
+  margin-top: clamp(16px, 3vh, 26px);
+}
+
+.aw-suggestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: center;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--aw-border) 82%, var(--aw-accent));
+  border-radius: 15px;
+  color: var(--aw-text);
+  background: linear-gradient(155deg, var(--welcome-tint), var(--aw-glass) 74%);
+  box-shadow: inset 0 1px color-mix(in srgb, white 10%, transparent), 0 3px 10px #2e1b5a0a;
+  text-align: start;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.aw-suggestion-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  background: var(--aw-accent-fill);
+  color: var(--aw-accent-text);
+}
+
+.aw-suggestion-arrow {
+  color: var(--aw-muted);
+  align-self: start;
+  transition: color 160ms ease, transform 160ms ease;
+}
+
+.aw-suggestion-title,
+.aw-suggestion-description { grid-column: 1 / -1; }
+.aw-suggestion-title { font-size: .82rem; font-weight: 690; line-height: 1.22; }
+.aw-suggestion-description { color: var(--aw-muted); font-size: .73rem; line-height: 1.38; }
+
+.aw-suggestion:is(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, var(--aw-border) 40%, var(--aw-accent));
+  box-shadow: var(--aw-shadow);
+  transform: translateY(-2px);
+}
+
+.aw-suggestion:is(:hover, :focus-visible) .aw-suggestion-arrow {
+  color: var(--aw-accent-text);
+  transform: translate(1px, -1px);
+}
+
+@container (max-width: 510px) {
+  .aw-welcome-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (max-width: 300px) {
+  .aw-welcome-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .aw-suggestion {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    column-gap: 8px;
+    padding: 8px;
+  }
+  .aw-suggestion-icon { grid-area: 1 / 1 / 3 / 2; margin: 0; }
+  .aw-suggestion-arrow { grid-area: 1 / 3 / 3 / 4; align-self: center; }
+  .aw-suggestion-title { grid-area: 1 / 2; }
+  .aw-suggestion-description { grid-area: 2 / 2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aw-suggestion,
+  .aw-suggestion-arrow { transition: none; }
+  .aw-suggestion:is(:hover, :focus-visible),
+  .aw-suggestion:is(:hover, :focus-visible) .aw-suggestion-arrow { transform: none; }
+}

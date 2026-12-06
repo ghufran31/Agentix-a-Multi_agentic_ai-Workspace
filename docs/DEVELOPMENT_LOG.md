@@ -2398,3 +2398,20 @@ Final verification: all 35 focused PostgreSQL tests passed, including the
 reopened-chat regression. Django checks and Git whitespace checks passed.
 The local backend and worker were restarted with the final fix, and the
 Django login route returned HTTP 200.
+
+## 2026-12-06 — New Chat welcome and prompt cards
+
+Replaced the welcome sparkle with a CSS recreation of the exhibition
+poster’s Agentix wordmark. Six prompt cards cover employee matching,
+projects, web research, indexed company documents, Gmail and general
+assistance. Each updates the existing composer draft and leaves submission
+to the user. The cards adapt to the available chat width in both workspace
+modes and respect light, dark and reduced-motion preferences.
+
+Seven focused frontend tests passed. A local Chrome fixture rendered the
+production welcome component and existing composer in wide light and
+compact dark layouts. All six cards supplied distinct drafts. Keyboard
+activation and editing worked, and the submission counter stayed at zero.
+The production build passed with existing CSS and bundle-size warnings.
+Focused lint reported the existing Workspace ref warning. No provider
+calls were made.
