@@ -1,5 +1,18 @@
 # Development log
 
+## 2026-12-06 — Living AI Office metrics and compact activity
+
+- Added three cards beneath the standard Office viewport. Specialist
+  availability comes from the existing roster. The capability count comes
+  from the frontend catalog checked against the backend registry. Live
+  workflows reflect the active conversation and exclude demo execution.
+- The compact timeline prioritizes pending approvals, running tasks and
+  failures. View all expands the same panel to show workflow progress,
+  timestamps, tool activity, results and existing approval controls.
+- Passed 24 focused frontend tests and the production build. Chrome
+  verified light and dark styles, expanded details and the idle state using
+  simulated events. The build reported its large-chunk warning.
+
 ## 2026-12-05 — Multilingual streaming live verification
 
 - Used the remaining two of five allowed DeepSeek/OpenRouter requests after

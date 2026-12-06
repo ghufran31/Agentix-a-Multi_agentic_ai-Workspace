@@ -6,6 +6,7 @@ import { withConversationTitle } from "./conversationSidebar.js"
 import { useActiveCompany } from "@/api/companies"
 import { useAuthStore } from "@/stores/authStore"
 import { AgentActivity } from "@/components/activity/AgentActivity"
+import { OfficeMetrics } from "@/components/activity/OfficeMetrics"
 import { ApprovalCard } from "@/components/activity/ApprovalCard"
 import { Workspace } from "./Workspace"
 import { agents, applyEvent, demoPrompt, initialRun } from "./execution.js"
@@ -275,6 +276,7 @@ function WorkspaceSession({ companyId, userId, demo, onModeChange }) {
     office={(layout) => <OfficeBoundary><Suspense fallback={<p role="status">Loading the 3D office…</p>}><LivingOffice embedded demo={demo} {...agentProps} {...layout} /></Suspense></OfficeBoundary>}
     approvalReview={!demo && run.approval &&
       <ApprovalCard approval={run.approval} demo={false} agentId={run.tasks.find(task => task.id === run.approval.taskId)?.agentId} {...approvalControls} />}
+    officeMetrics={<OfficeMetrics agents={agents} run={run} demo={demo} ready={ready} />}
     activity={<AgentActivity {...agentProps} demo={demo} {...approvalControls} />}
   />
 }

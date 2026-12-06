@@ -275,7 +275,7 @@ const constrainPanel = (value) => Math.min(52, Math.max(30, value))
 const constrainChatPanel = (value) => Math.min(55, Math.max(25, value))
 const wideLayout = "(min-width: 1180px)"
 
-export function Workspace({ office, activity, conversations = [], activeConversation, onSelectConversation, onNewConversation, onRenameConversation, onDeleteConversation, historyControls, onSend, onStop, onRetry, onRestartDemo, run, demo, onModeChange, connectionLabel, approvalReview }) {
+export function Workspace({ office, officeMetrics, activity, conversations = [], activeConversation, onSelectConversation, onNewConversation, onRenameConversation, onDeleteConversation, historyControls, onSend, onStop, onRetry, onRestartDemo, run, demo, onModeChange, connectionLabel, approvalReview }) {
   const [filter, setFilter] = useState("")
   const [historyOpen, setHistoryOpen] = useState(() => typeof window !== "undefined" && window.matchMedia(wideLayout).matches)
   const [activityOpen, setActivityOpen] = useState(true)
@@ -448,6 +448,7 @@ export function Workspace({ office, activity, conversations = [], activeConversa
             <div className="aw-office-content">{office({ immersive, onToggleImmersive: toggleImmersive, chatOpen,
               onToggleChat: () => setChatOpen((open) => !open) })}</div>
           </section>
+          {!immersive && officeMetrics}
           <section className="aw-pane aw-activity-pane" aria-label="Agent activity" ref={activityRef} tabIndex={-1}>
             <header className="aw-pane-heading"><h2>Agent Activity</h2>
               {immersive && <IconButton label="Close agent activity" icon={PanelRightClose} onClick={() => {

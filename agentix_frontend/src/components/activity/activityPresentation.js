@@ -7,6 +7,34 @@ export const statuses = {
   completed: 'Completed',
   failed: 'Failed',
   cancelled: 'Cancelled',
+  cancelling: 'Cancelling',
+  waiting: 'Awaiting approval',
+  blocked: 'Blocked',
+}
+
+const titles = {
+  'database.get_project': 'Read project details',
+  'matching.rank': 'Rank employees for the project',
+  'project.plan': 'Draft a project specification',
+  'research.search': 'Research public sources',
+  'rag.answer': 'Find answers in company documents',
+  'gmail.get_thread': 'Read an email conversation',
+}
+
+export function taskDescription(task) {
+  if (task.description) return task.description
+  if (task.title && task.title !== task.capability) return task.title
+  if (titles[task.capability]) return titles[task.capability]
+  const words = (task.capability ?? 'Specialist task').split('.').at(-1).replaceAll('_', ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+export function recentActivity(tasks, limit = 3) {
+  const priority = { waiting_approval: 0, running: 1, failed: 2, blocked: 2, completed: 3 }
+  return [...tasks].sort((left, right) =>
+    (priority[left.status] ?? 4) - (priority[right.status] ?? 4) ||
+    (Date.parse(right.completedAt ?? right.startedAt) || 0) - (Date.parse(left.completedAt ?? left.startedAt) || 0)
+  ).slice(0, limit)
 }
 
 export function executionGroups(tasks) {
