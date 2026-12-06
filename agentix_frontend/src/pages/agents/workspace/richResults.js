@@ -37,15 +37,28 @@ export function safeSourceUrl(value) {
   }
 }
 
+export function verifiedEmployeeSkills(tasks) {
+  const byEmployee = new Map()
+  for (const task of tasks) {
+    if (task.status !== "completed" || task.capability !== "database.list_employee_skills") continue
+    for (const row of list(task.result?.assignments)) {
+      if (!Number.isInteger(row.employee_id) || typeof row.skill_name !== "string" || !row.skill_name.trim()) continue
+      if (!byEmployee.has(row.employee_id)) byEmployee.set(row.employee_id, new Set())
+      byEmployee.get(row.employee_id).add(row.skill_name.trim())
+    }
+  }
+  return byEmployee
+}
+
 const entities = {
-  project: ["project", "projects", ["name", "id", "status", "priority", "start_date", "deadline", "description"]],
+  project: ["project", "projects", ["name", "id", "status", "priority", "start_date", "deadline", "description", "requirement_count", "member_count"]],
   employee: ["employee", "employees", ["first_name", "last_name", "id", "employee_code", "department_name", "employment_status"]],
   profile: ["profile", "profiles", ["job_title", "employee_id", "education", "experience_years", "availability_status", "current_workload", "performance_score", "previous_project_score", "completed_projects", "employment_status"]],
   skillAssignment: ["assignment", "assignments", ["employee_name", "employee_id", "skill_name", "proficiency", "years_experience"]],
   department: ["department", "departments", ["name", "id", "description", "employee_count"]],
   skill: ["skill", "skills", ["name", "id", "category", "description", "assignment_count"]],
   agent: ["ai_agent", "agents", ["name", "id", "agent_type", "status", "description", "capabilities", "project_member_count", "recommendation_count"]],
-  requirement: ["requirement", "requirements", ["requirement", "id", "priority", "deadline", "required_skills", "required_roles"]],
+  requirement: ["requirement", "requirements", ["requirement", "id", "priority", "deadline", "required_skills", "required_roles", "description"]],
   team: ["member", "members", ["candidate_name", "project_member_id", "role", "member_type", "status", "assigned_at"]],
 }
 const receiptFields = ["project_id", "employee_id", "employee_skill_id", "department_id", "skill_id", "ai_agent_id",
@@ -69,12 +82,12 @@ export function responseView(task) {
   }
   if (capability === "supervisor.entity_choices") return { title: `Matching ${data.kind} records`, kind: "entityChoices",
     status: task.status, rows: list(data.records), token: data.token }
-  const base = { title, kind, status: task.status }
+  const base = { title, kind, capability, status: task.status }
   if (task.status !== "completed") return { ...base, text: task.error }
   if (data.count_only === true && Number.isInteger(data.total)) return { ...base, kind: "count", total: data.total }
   if (kind === "evidence") return { ...base, text: data.answer, researchMarkdown: data.research_markdown,
     findings: list(data.findings), sources: list(data.cited_sources), citations: list(data.citations) }
-  if (kind === "ranking") return { ...base, rows: data.candidates ?? data.recommendations ?? (data.recommendation ? [data.recommendation] : []), total: data.total }
+  if (kind === "ranking") return { ...base, rows: data.candidates ?? data.recommendations ?? (data.recommendation ? [data.recommendation] : []), total: data.total, offset: data.offset }
   if (capability === "database.list_employees" && data.order_by && Array.isArray(data.employees)) {
     const offset = Number.isInteger(data.offset) ? data.offset : 0
     const rows = data.employees.map((row, index) => ({
@@ -90,14 +103,18 @@ export function responseView(task) {
         "experience_years", "availability_status", "current_workload"] }
   }
   if (kind === "specification") return { ...base, text: data.answer, specification: data.specification ?? data.proposal?.specification, fields: scalarFields(data, ["milestone_count", "current_requirement_count"]) }
-  if (kind === "mail") return { ...base, rows: list(data.messages), text: data.body,
+  if (kind === "mail") return { ...base, rows: list(data.messages).map(message => Object.fromEntries(scalarFields(message, ["subject", "sender"]))),
+    text: capability === "gmail.compose" ? data.body : undefined,
     fields: scalarFields(data, ["subject", "message_count", "has_more", "truncated", "has_summary", "address_count", "delivered", "duplicate_recovered"]) }
   if (kind === "mutation") return { ...base, fields: scalarFields(data, receiptFields) }
   if (entities[kind]) {
     const [record, records, keys] = entities[kind]
     if (Array.isArray(data[records])) return { ...base, rows: data[records], keys, total: data.total, offset: data.offset }
-    if (data[record] && typeof data[record] === "object") return { ...base,
-      fields: [...scalarFields(data[record], keys), ...scalarFields(data, receiptFields.filter(key => !keys.includes(key)))] }
+    if (data[record] && typeof data[record] === "object") {
+      const recordFields = scalarFields(data[record], keys)
+      return { ...base, record: Object.fromEntries(recordFields),
+        fields: [...recordFields, ...scalarFields(data, receiptFields.filter(key => !keys.includes(key)))] }
+    }
     return { ...base, fields: scalarFields(data, receiptFields) }
   }
   return { ...base, fields: scalarFields(data) }

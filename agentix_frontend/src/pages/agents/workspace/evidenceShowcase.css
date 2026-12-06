@@ -1,0 +1,70 @@
+.aw-evidence-showcase { display: grid; gap: 12px; min-width: 0; }
+.aw-evidence-report { padding: 1px 2px 3px; overflow-wrap: anywhere; line-height: 1.55; }
+.aw-evidence-report :is(h3, h4, h5, h6) {
+  margin: .75em 0 .3em;
+  font-size: .9rem;
+  font-weight: 720;
+  letter-spacing: -.012em;
+}
+.aw-evidence-report :first-child { margin-top: 0; }
+.aw-evidence-report :is(ul, ol) { padding-inline-start: 1.15rem; }
+.aw-evidence-report a { text-underline-offset: .2em; }
+.aw-evidence-sources h5 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 7px;
+  color: var(--aw-accent-text);
+  font-size: .75rem;
+  font-weight: 700;
+}
+.aw-evidence-sources :is(ol, ul), .aw-evidence-mail {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aw-evidence-source, .aw-evidence-mail > li, .aw-evidence-document, .aw-evidence-draft {
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--aw-fill);
+  border: 1px solid var(--aw-border);
+  border-radius: 11px;
+}
+.aw-evidence-source, .aw-evidence-mail > li, .aw-evidence-document summary, .aw-evidence-draft summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.aw-rich-result a.aw-evidence-source { color: var(--aw-text); text-decoration: none; }
+.aw-rich-result a.aw-evidence-source:hover { border-color: var(--aw-accent); }
+.aw-evidence-source > svg, .aw-evidence-document summary > svg, .aw-evidence-draft summary > svg:last-child {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  color: var(--aw-accent-text);
+}
+.aw-evidence-index, .aw-evidence-mail-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 27px;
+  height: 27px;
+  border-radius: 8px;
+  background: var(--aw-accent-fill);
+  color: var(--aw-accent-text);
+  font-weight: 750;
+}
+.aw-evidence-label { display: grid; min-width: 0; gap: 1px; overflow-wrap: anywhere; }
+.aw-evidence-label strong { font-size: .83rem; font-weight: 680; }
+.aw-evidence-label small { color: var(--aw-muted); font-size: .73rem; }
+.aw-evidence-document summary, .aw-evidence-draft summary { cursor: pointer; list-style: none; }
+.aw-evidence-document summary::-webkit-details-marker, .aw-evidence-draft summary::-webkit-details-marker { display: none; }
+.aw-evidence-document details[open] summary > svg, .aw-evidence-draft[open] summary > svg:last-child { transform: rotate(180deg); }
+.aw-rich-result .aw-evidence-document blockquote {
+  margin: 7px 0 0;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--aw-accent);
+  color: var(--aw-muted);
+}
+.aw-evidence-draft { margin-top: 7px; }
+.aw-evidence-draft summary { font-weight: 700; }

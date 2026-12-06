@@ -1,0 +1,29 @@
+.aw-rich-results .aw-rich-result {
+  border: 1px solid color-mix(in srgb, var(--aw-border) 82%, var(--aw-accent) 18%);
+  border-radius: 17px;
+  background: var(--aw-surface);
+  box-shadow: 0 8px 24px -21px var(--aw-accent), var(--aw-shadow);
+}
+.aw-rich-result > .aw-showcase-header {
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--aw-border);
+}
+.aw-showcase-header h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: .87rem;
+  letter-spacing: -.018em;
+}
+.aw-showcase-header h4 svg { flex: none; color: var(--aw-accent-text); }
+.aw-rich-result > .aw-showcase-header > span {
+  flex: none;
+  background: var(--aw-fill);
+  font-size: .67rem;
+  font-weight: 650;
+}
+.aw-rich-result > .aw-showcase-header > span[data-status="completed"] {
+  background: var(--aw-accent-fill);
+}
+.aw-rich-result details > summary:focus-visible { outline: 2px solid var(--aw-accent); outline-offset: 2px; }

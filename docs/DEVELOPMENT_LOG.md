@@ -1,5 +1,22 @@
 # Development log
 
+## 2026-12-06 — Exhibition result showcases
+
+- Added specialist result cards for projects, requirements and teams;
+  employees, profiles and departments; ranked recommendations; research,
+  RAG and Gmail. The existing rich response renderer still covers all
+  56 registered capabilities and retains large dataset tables.
+- Matching cards show the returned ranks, model scores, workloads and
+  skill coverage. Employee cards can surface skills from completed
+  assignments for that same employee in the response. Research source
+  cards use verified links. Gmail previews use public journal fields.
+- Preserved save and assignment actions, approval controls and replay.
+  Added no backend changes, dependencies or provider calls.
+- Passed 27 focused frontend tests and the production build. Chrome
+  rendered recorded-event fixtures in light and dark layouts and verified
+  candidate comparison, document excerpts and the large-list table fallback.
+  The build reported its large-chunk warning.
+
 ## 2026-12-06 — Living AI Office metrics and compact activity
 
 - Added three cards beneath the standard Office viewport. Specialist
@@ -2338,3 +2355,46 @@ response after a missed notification. Seven focused frontend socket/replay
 tests passed. The local launcher recognized the existing services without
 starting duplicates, and Redis remained reachable from Windows. Mocked tests
 made no provider requests; no production database rows were changed.
+
+## 2026-12-06 — Supervisor contextual memory
+
+The Workspace worker now searches up to 16 prior completed turns in the
+same conversation. It keeps up to five general exchanges, prioritizing the
+immediate exchange and older messages that share terms with the request.
+For contextual analysis it selects up to four distinct, verified read
+results from the existing execution journal. The history and evidence
+projections have separate 5,500-byte and 7,600-byte limits. Evidence is
+dated, field-filtered, and checked against current workspace membership
+and capability grants. Mailbox data, contact details and document excerpts
+are excluded. Fresh reads and mutations still go through the authorized
+Supervisor. Checkpoints, approvals, model configuration and schema are
+unchanged.
+
+Live smoke testing used a disposable PostgreSQL database with synthetic
+department records. The initial specialist lookup returned both departments
+in 0.49 s with zero LLM calls. OpenRouter DeepSeek then made five HTTP
+requests with 4,196 input and 582 output tokens, including 377 reasoning
+tokens. A transport guard blocked further requests. Reported usage cost
+was US$0.000433875.
+
+| Contextual scenario | Live result | Tokens | Wall time |
+| --- | --- | ---: | ---: |
+| Explain a previously retrieved lab | Passed | 775 | 3.37 s |
+| Compare two verified departments | Passed | 880 | 3.08 s |
+| Explain a result in Roman Urdu | Passed | 956 | 2.02 s |
+| Identify a missing budget field | Passed | 1,026 | 2.23 s |
+| Summarize results after reopening | Failed before the final fix | 1,141 | 4.22 s |
+
+The four successful responses emitted replayable deltas, persisted their
+assistant message, and dispatched no new specialists. The reopened-chat
+request missed the stored evidence because the query used a plural and
+introduced the reference with “using the previous results.” DeepSeek handed
+off to the workspace planner, whose outbound request was blocked by the
+live test cap. The fix recognizes historical references and matches simple
+plurals. The exact scenario and two variations were added to the mocked
+worker regression suite. There was no live retest after the cap was reached.
+
+Final verification: all 35 focused PostgreSQL tests passed, including the
+reopened-chat regression. Django checks and Git whitespace checks passed.
+The local backend and worker were restarted with the final fix, and the
+Django login route returned HTTP 200.

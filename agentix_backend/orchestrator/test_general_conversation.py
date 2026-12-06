@@ -14,7 +14,7 @@ from .core.llm_factory import get_llm
 from .conversation_titles import title_from_request
 from .general_conversation import GENERAL_EVENT, InvalidHandoff, WorkspaceHandoff, conversational_route, stream_answer
 from .models import WorkspaceConversation, WorkspaceRun
-from .workspace_runs import claim_next_run, enqueue_run, execute_claimed_run
+from .workspace_runs import append_event, claim_next_run, enqueue_run, execute_claimed_run
 
 
 class ConversationRoutingTests(SimpleTestCase):
@@ -171,3 +171,75 @@ class GeneralWorkerTests(TestCase):
         deltas = ''.join(run.events.filter(event_type='response.delta').order_by('id').values_list('data__text', flat=True))
         self.assertEqual(deltas, prefix + '[redacted]Done.')
         self.assertEqual(run.events.get(event_type='run.completed').data['text'], deltas)
+
+    def save_result(self, conversation, capability, facts, *, status='completed'):
+        run = conversation.runs.create(request_id=uuid4(), prompt='Inspect the Aurora shortlist', status=status)
+        append_event(run, 'agent_result', capability=capability, status='done', presentation=facts)
+
+    @patch('orchestrator.workspace_runs.execute_graph')
+    @patch('orchestrator.workspace_runs.stream_answer')
+    def test_worker_compares_reopened_results_without_dispatch(self, stream, graph):
+        self.save_result(self.chat, 'matching.rank', {'description': 'Failed result'}, status='failed')
+        self.save_result(self.chat, 'matching.rank', {'candidates': [
+            {'employee_name': 'Mina', 'rank': 1, 'model_score': 0.83,
+             'current_workload': 30, 'email': 'private@example.test'},
+            {'employee_name': 'Jules', 'rank': 2, 'model_score': 0.74, 'current_workload': 10},
+        ]})
+        self.save_result(self.chat, 'gmail.get_message', {'description': 'Private mailbox'})
+        another_chat = WorkspaceConversation.objects.create(company=self.company, user=self.user)
+        self.save_result(another_chat, 'matching.rank', {'description': 'Other conversation'})
+        self.chat = WorkspaceConversation.objects.get(pk=self.chat.pk)
+        stream.return_value = iter(['Mina scored higher. Jules has a lower recorded workload.'])
+        run = self.run_turn('Compare those ranked employees by workload.')
+        [evidence] = stream.call_args.kwargs['evidence']
+        self.assertEqual(evidence['capability'], 'matching.rank')
+        self.assertEqual(evidence['facts']['candidates'][1]['current_workload'], 10)
+        self.assertNotIn('email', evidence['facts']['candidates'][0])
+        graph.assert_not_called()
+        self.assertTrue(run.events.filter(event_type='response.delta').exists())
+        self.assertTrue(run.events.get(event_type=GENERAL_EVENT).data['historical_evidence'])
+
+    @patch('orchestrator.workspace_runs.execute_graph')
+    @patch('orchestrator.workspace_runs.stream_answer')
+    def test_fresh_action_still_hands_off_after_grounded_response(self, stream, graph):
+        self.save_result(self.chat, 'database.list_projects', {'projects': [{'name': 'Aurora'}]})
+        stream.return_value = iter(['Aurora was in those results.'])
+        self.run_turn('Explain those results.')
+        stream.side_effect = WorkspaceHandoff
+        graph.return_value = {'decision': type('Decision', (), {'outcome': 'clarification'})(),
+                              'final_response': 'Which operation should be saved?'}
+        self.run_turn('Save that')
+        graph.assert_called_once()
+        self.assertEqual(graph.call_args.args[0].prompt, 'Save that')
+
+    @patch('orchestrator.workspace_runs.stream_answer')
+    def test_older_relevant_general_turn_survives_intervening_workspace_run(self, stream):
+        stream.return_value = iter(['A semaphore limits concurrency.'])
+        self.run_turn('Describe a semaphore.')
+        self.save_result(self.chat, 'database.list_projects', {'projects': [{'name': 'Aurora'}]})
+        stream.return_value = iter(['The semaphore example applies to a download pool.'])
+        self.run_turn('Could you give me a semaphore example?')
+        self.assertIn(('assistant', 'A semaphore limits concurrency.'), stream.call_args.args[1])
+
+    @patch('orchestrator.workspace_runs.execute_graph')
+    @patch('orchestrator.workspace_runs.stream_answer')
+    def test_reopened_chat_summary_finds_plural_and_explicit_historical_references(self, stream, graph):
+        self.save_result(self.chat, 'database.list_departments', {'departments': [
+            {'name': 'Tidal Lab', 'description': 'Tests underwater acoustic sensors'},
+            {'name': 'Wind Lab', 'description': 'Evaluates turbine vibration'},
+        ]})
+        self.chat = WorkspaceConversation.objects.get(pk=self.chat.pk)
+        for prompt in (
+            'Using the previous results after reopening this chat, summarize both labs in a two-row Markdown table.',
+            'Could you outline how the labs differ in a short note for me?',
+            'Using the previous results, write one sentence for each entry in the table.',
+        ):
+            with self.subTest(prompt=prompt):
+                stream.return_value = iter(['| Tidal Lab | Wind Lab |'])
+                run = self.run_turn(prompt)
+                [evidence] = stream.call_args.kwargs['evidence']
+                self.assertEqual([row['name'] for row in evidence['facts']['departments']],
+                                 ['Tidal Lab', 'Wind Lab'])
+                self.assertEqual(run.events.get(event_type='run.completed').data['text'],
+                                 '| Tidal Lab | Wind Lab |')
+        graph.assert_not_called()

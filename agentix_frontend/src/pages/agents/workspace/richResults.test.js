@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { applyLiveEvent } from "./liveExecution.js"
 import { initialRun } from "./execution.js"
-import { conciseMutationTasks, entityChoiceCommand, entityChoiceTask, matchingScoreText, responseView, resultKinds, safeSourceUrl, textOutsideResearchCards } from "./richResults.js"
+import { conciseMutationTasks, entityChoiceCommand, entityChoiceTask, matchingScoreText, responseView, resultKinds, safeSourceUrl, textOutsideResearchCards, verifiedEmployeeSkills } from "./richResults.js"
 
 test("entity choices survive terminal event replay and retain the selection token", () => {
   const run = applyLiveEvent(initialRun, { event_type: "run.queued", run_id: "entity-run" })
@@ -40,6 +40,36 @@ test("every existing backend capability has an explicit chat renderer", () => {
   const capabilities = [...registry.matchAll(/Capability\(\s*'([^']+)'/g)].map(match => match[1]).sort()
   assert.equal(capabilities.length, 56)
   assert.deepEqual(Object.keys(resultKinds).sort(), capabilities)
+})
+
+test("showcase records preserve verified project facts and omit private employee fields", () => {
+  const project = responseView({ capability: "database.get_project", status: "completed",
+    presentation: { project: { name: "Atlas", priority: "high", member_count: 0 } } })
+  assert.deepEqual(project.record, { name: "Atlas", priority: "high", member_count: 0 })
+
+  const employee = responseView({ capability: "database.get_employee", status: "completed",
+    result: { employee: { first_name: "Noor", employee_code: "E-17", email: "private", phone: "private" } } })
+  assert.deepEqual(employee.record, { first_name: "Noor", employee_code: "E-17" })
+})
+
+test("mail previews retain public journal fields and never include read-message bodies", () => {
+  const view = responseView({ capability: "gmail.get_thread", status: "completed",
+    presentation: { messages: [{ subject: "Review", sender: "Synthetic sender", body: "Private" }], body: "Private" } })
+  assert.deepEqual(view.rows, [{ subject: "Review", sender: "Synthetic sender" }])
+  assert.equal(view.text, undefined)
+})
+
+test("employee cards may use only verified skills from completed assignments for that employee", () => {
+  const tasks = [
+    { capability: "database.list_employee_skills", status: "completed", result: { assignments: [
+      { employee_id: 3, skill_name: "Python" },
+      { employee_id: 3, skill_name: "Python" },
+      { employee_id: 9, skill_name: "TypeScript" },
+    ] } },
+    { capability: "database.list_employee_skills", status: "failed",
+      result: { assignments: [{ employee_id: 3, skill_name: "Unverified" }] } },
+  ]
+  assert.deepEqual([...verifiedEmployeeSkills(tasks)], [[3, new Set(["Python"])], [9, new Set(["TypeScript"])]])
 })
 
 test("employee pages preserve real counts and do not display private profile attributes", () => {

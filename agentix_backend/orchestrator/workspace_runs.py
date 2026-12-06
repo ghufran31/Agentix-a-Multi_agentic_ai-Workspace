@@ -46,7 +46,11 @@ from .graph.recovery import RETRY_BUDGET, retryable_task_ids
 from .graph.response_intent import STAFFING, SYNTHESIS, count_request
 from .graph.synthesis import deterministic_synthesis, line, prioritize_findings
 from .conversation_titles import title_pending
-from .general_conversation import GENERAL_EVENT, InvalidHandoff, WorkspaceHandoff, conversational_route, stream_answer
+from .conversation_memory import HISTORICAL_REFERENCE, HISTORY_TURNS, select_evidence, select_history
+from .general_conversation import (
+    GENERAL_EVENT, RESULT_ANALYSIS, InvalidHandoff, WorkspaceHandoff, conversational_route, stream_answer,
+)
+from .graph.intent import FOLLOWUP, NEW_TOPIC, conversational_intent
 from .models import WorkspaceConversation, WorkspaceMessage, WorkspaceRun, WorkspaceRunEvent
 from .workspace_events import WorkspaceEvent, publish_workspace_event
 
@@ -541,26 +545,38 @@ def pause_for_approval(run, pending):
 def general_history(run):
     turns = list(run.conversation.runs.filter(
         created_at__lt=run.created_at, status=WorkspaceRun.Status.COMPLETED,
-    ).order_by('-created_at')[:4])
-    # Stop at the most recent workspace turn. General chat has no access to its results.
+    ).order_by('-created_at', '-pk')[:HISTORY_TURNS])
     general_ids = set(WorkspaceRunEvent.objects.filter(
         run__in=turns, event_type=GENERAL_EVENT,
     ).values_list('run_id', flat=True))
-    message_ids = []
-    for turn in turns:
-        if turn.pk not in general_ids:
-            break
-        message_ids[0:0] = [message_id(turn, 'user'), message_id(turn, 'assistant')]
-    messages = {row.client_id: (row.role, public_text(row.content, limit=800))
-                for row in run.conversation.messages.filter(client_id__in=message_ids)}
-    return [messages[key] for key in message_ids if key in messages]
+    pairs = [(message_id(turn, 'user'), message_id(turn, 'assistant'))
+             for turn in turns if turn.pk in general_ids]
+    messages = {row.client_id: (row.role, public_text(row.content, limit=1100))
+                for row in run.conversation.messages.filter(client_id__in=[key for pair in pairs for key in pair])}
+    return select_history(run.prompt, [[messages[key] for key in pair]
+                                       for pair in pairs if all(key in messages for key in pair)])
+
+
+def historical_evidence(run, membership, *, immediate):
+    capabilities, _ = workspace_grants(membership)
+    turns = run.conversation.runs.filter(created_at__lt=run.created_at,
+                                         status=WorkspaceRun.Status.COMPLETED)
+    turns = turns.order_by('-created_at', '-pk').values('pk')[:HISTORY_TURNS]
+    events = WorkspaceRunEvent.objects.filter(
+        conversation_id=run.conversation_id, run_id__in=turns, event_type='agent_result', data__status='done',
+        data__capability__in=capabilities & READ_CAPABILITIES,
+    ).select_related('run').order_by('-id')[:48]
+    return select_evidence(run.prompt, events, public_text, immediate=immediate)
 
 
 def execute_general_turn(run):
     if run.approval_decision is not None or run.events.filter(event_type='run.retry_queued').exists():
         return False, {}
     previous = run.conversation.runs.filter(created_at__lt=run.created_at).order_by('-created_at').first()
-    prior_general = bool(previous and previous.events.filter(event_type=GENERAL_EVENT).exists())
+    prior_general = bool(previous and previous.events.filter(
+        Q(data__historical_evidence=False) | Q(data__historical_evidence__isnull=True),
+        event_type=GENERAL_EVENT,
+    ).exists())
     pending = WorkspaceRunEvent.objects.filter(
         conversation_id=run.conversation_id, event_type='planner_decision', run__created_at__lt=run.created_at,
     ).order_by('-id').values_list('data__status', flat=True).first() == 'clarification'
@@ -569,8 +585,10 @@ def execute_general_turn(run):
                                  prior_workspace=prior_workspace, pending=pending)
     if route == 'workspace':
         return False, {}
-    if not CompanyUser.objects.filter(company_id=run.conversation.company_id, user_id=run.conversation.user_id,
-                                      user__is_active=True).exists():
+    membership = CompanyUser.objects.filter(company_id=run.conversation.company_id,
+                                            user_id=run.conversation.user_id,
+                                            user__is_active=True).only('role').first()
+    if membership is None:
         finish(run, WorkspaceRun.Status.FAILED, 'Access to this workspace is unavailable.', code='workspace_unavailable')
         return True, {}
 
@@ -587,16 +605,29 @@ def execute_general_turn(run):
     sent = ''
     error = None
     handoff = False
+    text = run.prompt.strip()
+    new_topic = NEW_TOPIC.match(text)
+    history = general_history(run) if previous and route == 'semantic' and not new_topic else []
+    evidence = []
+    references_history = FOLLOWUP.search(text) or HISTORICAL_REFERENCE.search(text)
+    if (previous and route == 'semantic' and not pending and not new_topic and not conversational_intent(text)
+            and not (previous.status == WorkspaceRun.Status.FAILED and references_history)):
+        evidence = historical_evidence(
+            run, membership,
+            immediate=bool(references_history or RESULT_ANALYSIS.search(text)
+                           or (prior_workspace and len(text.split()) <= 8)),
+        )
     with capture_usage() as usage, openrouter_budget():
         try:
             answer = stream_answer(
-                public_text(run.prompt, limit=4000), general_history(run) if prior_general else [],
+                public_text(run.prompt, limit=4000), history,
                 semantic=route == 'semantic', prior_workspace=prior_workspace, pending=pending,
+                evidence=evidence,
             )
             for chunk in answer:
                 ensure_running()
                 if route == 'semantic' and not raw:
-                    append_event(run, GENERAL_EVENT)
+                    append_event(run, GENERAL_EVENT, historical_evidence=bool(evidence))
                 raw += chunk
                 safe = redact_text(raw, secrets)[:32000]
                 stable = safe[:-tail]

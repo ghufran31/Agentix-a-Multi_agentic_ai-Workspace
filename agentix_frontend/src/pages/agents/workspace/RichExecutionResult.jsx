@@ -1,5 +1,18 @@
-import { conciseMutationTasks, entityChoiceCommand, matchingScoreText, responseView, readable, safeSourceUrl, scalarFields } from "./richResults.js"
-import { WorkspaceMarkdown } from "./WorkspaceMarkdown"
+import { BookOpen, FolderKanban, Mail, Medal, Users } from "lucide-react"
+import { conciseMutationTasks, entityChoiceCommand, responseView, readable, verifiedEmployeeSkills } from "./richResults.js"
+import { ProjectShowcase } from "./ProjectShowcase"
+import { EmployeeShowcase } from "./EmployeeShowcase"
+import { MatchingShowcase } from "./MatchingShowcase"
+import { EvidenceShowcase } from "./EvidenceShowcase"
+import "./resultShowcase.css"
+
+const projectKinds = new Set(["project", "requirement", "team"])
+const employeeKinds = new Set(["employee", "profile", "department", "skillAssignment"])
+const showcaseIcons = {
+  project: FolderKanban, requirement: FolderKanban, team: FolderKanban, specification: FolderKanban,
+  employee: Users, profile: Users, department: Users, skillAssignment: Users,
+  ranking: Medal, evidence: BookOpen, mail: Mail,
+}
 
 function valueText(value) {
   return typeof value === "boolean" ? (value ? "Yes" : "No") : value
@@ -33,45 +46,7 @@ function ResultTable({ view }) {
   </>
 }
 
-function Rankings({ rows, total }) {
-  if (!rows.length) return <p>No recommendations returned.</p>
-  return <>{Number.isInteger(total) && <p>{rows.length} of {total} recommendations</p>}
-    <ol className="aw-result-list">{rows.map((row, index) => {
-      const score = row.model_score ?? row.score
-      const numeric = score == null || score === "" ? null : Number(score)
-      const bounded = Number.isFinite(numeric) && numeric >= 0 && numeric <= 1
-      return <li key={row.id ?? row.employee_id ?? row.ai_agent_id ?? index}>
-        <strong>{row.rank != null && `#${row.rank} · `}{row.employee_name ??
-          (row.employee_id != null ? `Employee #${row.employee_id}` : `AI agent #${row.ai_agent_id ?? "—"}`)}</strong>
-        {score != null && <p>{bounded && <meter min={0} max={1} value={numeric} aria-label="Matching score" />}
-          Matching score {matchingScoreText(score)}</p>}
-        <Facts fields={scalarFields(row, ["employee_code", "department_name", "job_title", "experience_years",
-          "availability_status", "current_workload", "recommended_role", "status"])} />
-        {row.matched_skills?.length > 0 && <p>Matched skills · {row.matched_skills.join(", ")}</p>}
-        {row.missing_skills?.length > 0 && <p>Missing skills · {row.missing_skills.join(", ")}</p>}
-        {(row.explanation || row.reason) && <p>{row.explanation || row.reason}</p>}
-      </li>
-    })}</ol>
-  </>
-}
-
-function Evidence({ view }) {
-  if (view.researchMarkdown) return <WorkspaceMarkdown content={view.researchMarkdown} />
-  return <>
-    {view.text && <p>{view.text}</p>}
-    {view.findings?.length > 0 && <ul className="aw-result-bullets">{view.findings.map((item, i) => <li key={i}>{item}</li>)}</ul>}
-    {view.sources?.length > 0 && <ul className="aw-result-bullets" aria-label="Web sources">{view.sources.map((source, i) => {
-      const url = safeSourceUrl(source.url)
-      return <li key={i}>{url ? <a href={url} target="_blank" rel="noreferrer">{source.title || url}</a> : source.title}</li>
-    })}</ul>}
-    {view.citations?.length > 0 && <ul className="aw-result-list" aria-label="Document citations">{view.citations.map((reference, i) =>
-      <li key={i}><strong>{reference.title}{reference.page != null && ` · Page ${reference.page}`}</strong>
-        {reference.quote && <blockquote>{reference.quote}</blockquote>}</li>)}</ul>}
-    {!view.text && !view.findings?.length && !view.sources?.length && !view.citations?.length && <p>Open Agent Activity for details.</p>}
-  </>
-}
-
-function ResultBody({ view, onSelectEntity }) {
+function ResultBody({ view, onSelectEntity, skillsByEmployee }) {
   if (view.status !== "completed") return <p>{view.text || readable(view.status ?? "unavailable")}</p>
   if (view.kind === "mutationConfirmation") return <p>{view.text}</p>
   if (view.kind === "entityChoices") return <ul className="aw-result-list">{view.rows.map(row =>
@@ -84,23 +59,15 @@ function ResultBody({ view, onSelectEntity }) {
     </li>
   )}</ul>
   if (view.kind === "count") return <Facts fields={[[ "total", view.total ]]} />
-  if (view.kind === "evidence") return <Evidence view={view} />
-  if (view.kind === "employeeRanking") return <ResultTable view={view} />
-  if (view.kind === "ranking") return <Rankings rows={view.rows} total={view.total} />
-  if (view.kind === "specification" && view.specification) {
-    const spec = view.specification
-    return <>
-      {view.text && <p>{view.text}</p>}
-      <Facts fields={scalarFields(spec, ["name", "description", "project_type", "deadline"])} />
-      {spec.functional_requirements?.length > 0 && <ResultTable view={{ title: "Functional requirements",
-        rows: spec.functional_requirements, keys: ["identifier", "description", "priority"] }} />}
-      {spec.milestones?.length > 0 && <ResultTable view={{ title: "Milestones", rows: spec.milestones,
-        keys: ["name", "description", "duration_days"] }} />}
-    </>
+  if (view.kind === "evidence" || view.kind === "mail") return <EvidenceShowcase view={view} />
+  if (view.kind === "ranking") return <MatchingShowcase view={view} ResultTable={ResultTable} />
+  const isRead = /\.(?:get|list)_/.test(view.capability)
+  if ((isRead && projectKinds.has(view.kind) && (view.record || view.rows)) || (view.kind === "specification" && view.specification)) {
+    return <ProjectShowcase view={view} ResultTable={ResultTable} />
   }
-  if (view.kind === "mail" && view.rows.length) return <ol className="aw-result-list">
-    {view.rows.map((mail, i) => <li key={i}><strong>{mail.subject || "No subject"}</strong><p>{mail.sender}</p></li>)}
-  </ol>
+  if (isRead && employeeKinds.has(view.kind) && (view.record || view.rows)) {
+    return <EmployeeShowcase view={view} ResultTable={ResultTable} skillsByEmployee={skillsByEmployee} />
+  }
   if (view.rows) return <ResultTable view={view} />
   return <>{view.text && <p>{view.text}</p>}<Facts fields={view.fields} />
     {!view.text && !view.fields?.length && <p>Open Agent Activity for details.</p>}</>
@@ -109,13 +76,15 @@ function ResultBody({ view, onSelectEntity }) {
 export function RichExecutionResults({ tasks = [], onSelectEntity }) {
   const results = conciseMutationTasks(tasks)
   if (!results.length) return null
+  const skillsByEmployee = verifiedEmployeeSkills(results)
   return <div className="aw-rich-results" aria-label="Execution results">{results.map(task => {
     const view = responseView(task)
+    const Icon = showcaseIcons[view.kind]
     return <section key={task.id} className="aw-rich-result">
-      <header><h4>{view.title}</h4><span data-status={view.status}>
+      <header className="aw-showcase-header"><h4>{Icon && <Icon size={16} aria-hidden="true" />}{view.title}</h4><span data-status={view.status}>
         {view.kind === "entityChoices" ? "Selection needed" : readable(view.status)}
       </span></header>
-      <ResultBody view={view} onSelectEntity={onSelectEntity} />
+      <ResultBody view={view} onSelectEntity={onSelectEntity} skillsByEmployee={skillsByEmployee} />
     </section>
   })}</div>
 }
