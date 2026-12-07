@@ -2415,3 +2415,22 @@ activation and editing worked, and the submission counter stayed at zero.
 The production build passed with existing CSS and bundle-size warnings.
 Focused lint reported the existing Workspace ref warning. No provider
 calls were made.
+
+## 2026-12-07 — Live document RAG verification
+
+- A synthetic upload produced a searchable pgvector index in disposable
+  PostgreSQL. Earlier checks confirmed cross-company access was denied
+  and deletion removed the document and all indexed chunks.
+- Both live Supervisor runs used the real planner. The supported question
+  returned the correct facts with a verified quote in 15.16 s. The missing
+  answer returned no supporting evidence and no citation in 12.49 s.
+- Both runs delivered the result and final response through the authenticated
+  ASGI WebSocket using Redis and persisted the transcript. All 23 focused
+  frontend tests passed. Browser rendering was not retested.
+- The run used five generation requests and 10,633 tokens, including a
+  successful independent Groq connectivity probe. Gemini handled three
+  separate embedding requests.
+- Earlier provider failures ended before an HTTP response. The original
+  transport details and the complete breakdown of the earlier 76.56 s
+  run were unavailable. The failures did not recur. No application
+  changes were needed, and the disposable database was removed.
