@@ -8,8 +8,9 @@ Supervisor planning and all generation-enabled specialists use
 `structured_llm` carries the Pydantic contract through function calling and
 validates the result in Agentix. LangGraph owns checkpoints, approvals and tool
 execution. Existing deterministic lookups and XGBoost prediction keep their
-current paths. RAG embeddings still use Google GenAI with Gemini Embedding 2,
-768-dimensional vectors and pgvector. Existing vectors need no reindex.
+current paths. RAG uses a separate OpenRouter embedding request at 768
+dimensions. See [Document RAG](../RAG_AGENT.md) for the embedding model and
+how to rebuild older Gemini indexes.
 
 | Path | Generation using the gateway |
 |---|---|

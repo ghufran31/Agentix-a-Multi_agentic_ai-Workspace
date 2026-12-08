@@ -19,7 +19,7 @@ clients. Status is not_indexed, indexed, or stale according to the stored
 chunks and the backend embedding configuration. Search matches visible
 metadata. Semantic content retrieval continues to use the existing RAG agent.
 
-PDF, DOCX, and UTF-8 TXT uploads follow the backend's 5 MiB limit. The UI
+PDF, DOCX, and UTF-8 TXT uploads follow the backend's 8 MiB limit. The UI
 shows file transfer progress, then waits for indexing to finish. If indexing
 fails after metadata creation, the form explains that the record was saved
 and allows retrying against the same document. Index errors are reported

@@ -304,8 +304,11 @@ AGENTIX_SUPERVISOR_CONSOLE_MODE = os.environ.get('AGENTIX_SUPERVISOR_CONSOLE_MOD
 AGENTIX_SUPERVISOR_CONSOLE_TEST_WRITES = _env_flag('AGENTIX_SUPERVISOR_CONSOLE_TEST_WRITES')
 
 # Document retrieval and embedding configuration
-EMBEDDING_PROVIDER = os.environ.get('EMBEDDING_PROVIDER') or 'gemini'
-EMBEDDING_MODEL = os.environ.get('EMBEDDING_MODEL') or 'gemini-embedding-2'
+EMBEDDING_PROVIDER = os.environ.get('EMBEDDING_PROVIDER') or 'openrouter'
+EMBEDDING_MODEL = os.environ.get('EMBEDDING_MODEL') or (
+    'gemini-embedding-2' if EMBEDDING_PROVIDER == 'gemini' else 'openai/text-embedding-3-small'
+)
+EMBEDDING_OPENROUTER_PROVIDER = os.environ.get('EMBEDDING_OPENROUTER_PROVIDER') or 'openai'
 EMBEDDING_DIMENSIONS = int(os.environ.get('EMBEDDING_DIMENSIONS') or 768)
 EMBEDDING_REQUEST_TIMEOUT = int(os.environ.get('EMBEDDING_REQUEST_TIMEOUT') or 30)
 EMBEDDING_MAX_RETRIES = int(os.environ.get('EMBEDDING_MAX_RETRIES') or 3)

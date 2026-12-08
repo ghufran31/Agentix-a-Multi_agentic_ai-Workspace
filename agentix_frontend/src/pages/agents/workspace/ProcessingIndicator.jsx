@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Check, Circle, Clock3, Sparkles } from "lucide-react"
-import { elapsedSeconds, extendedProcessingNote, processingView } from "./processingView.js"
+import { extendedProcessingNote, processingClock, processingView } from "./processingView.js"
 import "./processingIndicator.css"
 
 export function MessageSkeleton() {
@@ -12,17 +12,22 @@ export function MessageSkeleton() {
 }
 
 export function ProcessingIndicator({ run, connected, demo }) {
-  const [now, setNow] = useState(() => Date.now())
+  const [elapsed, setElapsed] = useState(null)
   const view = processingView(run, { connected, demo })
+  const { id, startedAt } = run
   useEffect(() => {
-    if (elapsedSeconds(run.startedAt, Date.now()) === null) return
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(interval)
-  }, [run.startedAt])
+    const clock = processingClock(startedAt, Date.now(), performance.now())
+    const tick = () => setElapsed({ id, startedAt, seconds: clock(performance.now()) })
+    const initial = window.setTimeout(tick, 0)
+    const interval = window.setInterval(tick, 1000)
+    return () => {
+      window.clearTimeout(initial)
+      window.clearInterval(interval)
+    }
+  }, [id, startedAt])
 
-  const seconds = elapsedSeconds(run.startedAt, now)
-  const clock = seconds === null ? null
-    : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+  const seconds = elapsed && elapsed.id === id && elapsed.startedAt === startedAt ? elapsed.seconds : 0
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
   const note = extendedProcessingNote(view, seconds)
 
   return (

@@ -9,6 +9,12 @@ export function elapsedSeconds(start, now) {
   return Number.isFinite(timestamp) ? Math.max(0, Math.floor((now - timestamp) / 1000)) : null
 }
 
+export function processingClock(start, wallNow, monotonicNow) {
+  const serverStart = Date.parse(start)
+  const elapsedAtReceipt = Number.isFinite(serverStart) ? Math.max(0, wallNow - serverStart) : 0
+  return (tick) => Math.max(0, Math.floor((elapsedAtReceipt + tick - monotonicNow) / 1000))
+}
+
 export function processingView(run, { connected = true, demo = false } = {}) {
   const tasks = run.tasks ?? []
   const working = tasks.filter(task => task.status === "running")

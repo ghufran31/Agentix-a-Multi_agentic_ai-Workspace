@@ -27,8 +27,9 @@ Use the existing application's **Environment** editor and [production example](.
 | `GOOGLE_OAUTH_REDIRECT_URI` | `https://api-agentix.duckdns.org/api/v1/integrations/google/callback/` |
 | `GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY` | Existing Fernet key. Keep it with encrypted recovery material. |
 | `AGENTIX_FRONTEND_INTEGRATIONS_URL` | `https://agentixx.duckdns.org/integrations` |
-| `GROQ_API_KEY`, `GOOGLE_API_KEY`, `TAVILY_API_KEY` | Set only the features used. `GOOGLE_API_KEY` also supplies Gemini embeddings. |
-| `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY` | Optional Cerebras key and OpenRouter generation key. See [OpenRouter configuration](../llm_implementation/02_OPENROUTER.md). |
+| `GROQ_API_KEY`, `GOOGLE_API_KEY`, `TAVILY_API_KEY` | Set for the integrations in use. `GOOGLE_API_KEY` supplies embeddings only when Gemini is explicitly selected. |
+| `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY` | Optional Cerebras key and the shared OpenRouter key for generation and default document embeddings. See [OpenRouter configuration](../llm_implementation/02_OPENROUTER.md). |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, `EMBEDDING_OPENROUTER_PROVIDER`, `EMBEDDING_DIMENSIONS` | Defaults are `openrouter`, `openai/text-embedding-3-small`, `openai`, and `768`. Apply the same configuration to web and worker. [Document re-indexing](../RAG_AGENT.md#change-embedding-models) |
 | `SPECIALIST_LLM_PROVIDER`, `SUPERVISOR_LLM_PROVIDER` and model overrides | OpenRouter defaults. Keep `SUPERVISOR_FALLBACK_ENABLED=false` for the native model chain and independent Groq fallback. |
 
 Register the exact callback, including its trailing slash, in the Google OAuth web client. The frontend integration URL also defines the allowed browser origin for the one-time OAuth handoff. Keep the client secret and token encryption key on the backend. For a first-time integration, generate a Fernet key with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` in a private terminal and store it securely. [Google OAuth setup](../GOOGLE_OAUTH_SETUP.md) · [Google web server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server)

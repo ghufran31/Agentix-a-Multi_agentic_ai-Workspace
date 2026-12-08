@@ -2434,3 +2434,62 @@ calls were made.
   transport details and the complete breakdown of the earlier 76.56 s
   run were unavailable. The failures did not recur. No application
   changes were needed, and the disposable database was removed.
+
+## 2026-12-07 — Company document upload size
+
+Raised the per-file PDF, DOCX, and TXT upload limit from 5 MiB to 8 MiB
+in the Documents UI and indexing API. Existing extraction and indexing
+limits are unchanged. The multipart API regression covers a file at the
+new limit and rejection of a file one byte over it.
+All 17 document tests passed on disposable PostgreSQL with mocked
+embeddings. Focused frontend lint and the production build passed.
+
+## 2026-12-08 — Live 8 MiB document smoke test
+
+The authenticated multipart endpoint accepted an exact 8 MiB synthetic TXT
+file in 1.33 s and reported one indexed chunk. The file contained a short
+memo padded with whitespace to exercise the file-size boundary. In
+18.24 s the live Supervisor returned the correct inspection interval and
+gasket material with an exact quote. The reply persisted. The successful
+run used two OpenRouter requests (5,181 tokens) and two Gemini embedding
+requests, one for the document and one for the query.
+
+An earlier DNS failure exposed an uncaught exception from Gemini's default
+HTTP transport. RAG now supplies the HTTP client whose transport errors
+it already handles. A regression verifies the bounded retry and sanitized
+error. All 18 document tests passed on disposable PostgreSQL. The
+disposable test databases were removed.
+
+## 2026-12-08 — OpenRouter document embeddings and chat timer
+
+OpenRouter now defaults to OpenAI Text Embedding 3 Small at 768 dimensions.
+The live probes found that it returned 768 dimensions in 1.02 s, compared
+with 4.75 s for Qwen3 Embedding 8B and 1.78 s for BGE-M3 at 1,024 native
+dimensions. OpenRouter routing is pinned to the selected upstream. Gemini
+remains an explicit alternative with its original index identity and
+transport error handling.
+
+The `reindex_documents` command previews or atomically rebuilds one
+company's stale indexes from retained text. Incompatible spaces are
+excluded from search. No database migration is required.
+
+Two live uploads stored two 768-dimensional vectors in disposable
+PostgreSQL. The relevant document ranked first, and the real Supervisor
+returned the expected facts with an exact citation and persisted the
+response in 12.83 s. The total budget used seven embedding requests
+(120 reported input tokens) and two generation requests (5,243 tokens).
+One early upload attempt exposed OpenAI's bare model name in an otherwise
+valid response. The pinned OpenAI route now accepts that expected alias.
+
+The chat timer uses the browser's monotonic clock after initialization.
+It advances when the server timestamp is ahead of the browser clock or
+missing, and retains elapsed time for a replayed past start. The original
+production clock offset was not independently verified.
+All 20 document tests and 12 focused frontend tests passed. Compose
+validation, focused frontend lint, and the production build also passed.
+
+Release review verified identical embedding settings across the Compose
+web, worker, and migration services. Oversized embedding space identifiers
+now fail validation before indexing. All 21 document tests passed on
+disposable PostgreSQL with mocked providers. No additional live requests
+were made during release review.

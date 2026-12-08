@@ -14,11 +14,12 @@ const field = "block w-full rounded-xl border border-neutral-200 bg-white px-3 p
 const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
 const secondary = "inline-flex items-center justify-center rounded-xl px-3 py-2 text-sm font-medium text-blue-700 transition-colors hover:bg-blue-50 disabled:opacity-50 dark:text-blue-300 dark:hover:bg-blue-950"
 const emptyForm = { title: "", document_type: "", description: "", file_path: "" }
+const maxUploadMiB = 8
 
 function validateFile(file) {
   if (!/\.(pdf|docx|txt)$/i.test(file.name)) return "Choose a PDF, DOCX, or TXT file."
   if (!file.size) return "Choose a file that contains data."
-  if (file.size > 5 * 1024 * 1024) return "Choose a file no larger than 5 MiB."
+  if (file.size > maxUploadMiB * 1024 * 1024) return `Choose a file no larger than ${maxUploadMiB} MiB.`
   return ""
 }
 
@@ -91,7 +92,7 @@ function DocumentEditor({ document, busy, progress, error, onCancel, onSave }) {
             }} />
         </label>
         <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-          PDF, DOCX or UTF-8 TXT, up to 5 MiB. Text is extracted for RAG indexing.
+          PDF, DOCX or UTF-8 TXT, up to {maxUploadMiB} MiB. Text is extracted for RAG indexing.
           {!replace && " You can save metadata first and add a file later."}
         </p>
         {(fileError || error) && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{fileError || error}</p>}

@@ -2,9 +2,16 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { initialRun } from "./execution.js"
 import { applyLiveEvent } from "./liveExecution.js"
-import { elapsedSeconds, extendedProcessingNote, processingView } from "./processingView.js"
+import { elapsedSeconds, extendedProcessingNote, processingClock, processingView } from "./processingView.js"
 
 const start = "2026-12-05T15:00:00.000Z"
+
+test("the live timer advances even with missing or future server timestamps", () => {
+  const now = Date.parse(start)
+  assert.equal(processingClock(start, now - 120000, 100)(3200), 3)
+  assert.equal(processingClock(undefined, now, 100)(2600), 2)
+  assert.equal(processingClock(start, now + 12000, 100)(1150), 13)
+})
 const event = (event_type, data) => ({ event_type, data, run_id: "fixture", timestamp: start })
 const queued = applyLiveEvent(initialRun, event("run.queued"))
 const running = applyLiveEvent(queued, event("run.started"))
